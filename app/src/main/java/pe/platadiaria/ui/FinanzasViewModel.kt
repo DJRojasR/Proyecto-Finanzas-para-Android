@@ -10,20 +10,30 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import pe.platadiaria.data.Account
 import pe.platadiaria.data.AccountIds
+import pe.platadiaria.data.AccountKind
 import pe.platadiaria.data.AppDatabase
 import pe.platadiaria.data.Debt
 import pe.platadiaria.data.Goal
 import pe.platadiaria.data.Movement
 import pe.platadiaria.data.MovementType
 import pe.platadiaria.data.Profile
+import pe.platadiaria.data.RecurringPayment
 import pe.platadiaria.data.ScheduleType
 import pe.platadiaria.data.SettingsRepository
 import pe.platadiaria.data.SettingsState
 import pe.platadiaria.domain.Calculator
 import pe.platadiaria.domain.Categories
 import pe.platadiaria.domain.Dashboard
+import pe.platadiaria.domain.ExtraKind
+import pe.platadiaria.domain.Extras
 import pe.platadiaria.domain.GoalProgress
+import pe.platadiaria.domain.Money
 import pe.platadiaria.domain.ParsedMovement
+import pe.platadiaria.domain.PlanItem
+import pe.platadiaria.domain.SpendingPlan
+import pe.platadiaria.notify.NotifScheduler
+import pe.platadiaria.domain.Recurring
+import java.time.LocalDate
 
 class FinanzasViewModel(app: Application) : AndroidViewModel(app) {
 
@@ -32,8 +42,26 @@ class FinanzasViewModel(app: Application) : AndroidViewModel(app) {
 
     val settings: StateFlow<SettingsState> = settingsRepo.state
 
-    private val accounts: StateFlow<List<Account>> =
+    /** Todas las billeteras (incluye archivadas; las pantallas filtran). */
+    val accounts: StateFlow<List<Account>> =
         db.accountDao().observeAll().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    init {
+        // Usuario nuevo: crea las billeteras por defecto (Efectivo, Yape, Plin, Banco).
+        viewModelScope.launch {
+            if (db.accountDao().count() == 0) db.accountDao().upsertAll(AccountIds.defaults)
+        }
+        // Avisos diarios: se programan una vez (si ya estaban, se mantienen).
+        NotifScheduler.schedule(app, settingsRepo.state.value, replace = false)
+    }
+
+    fun accountName(id: String): String = accounts.value.firstOrNull { it.id == id }?.name ?: AccountIds.label(id)
+
+    /** Primera billetera activa del tipo pedido (o la primera que haya). */
+    fun defaultAccountId(kind: AccountKind = AccountKind.CASH): String {
+        val active = accounts.value.filter { !it.archived }
+        return active.firstOrNull { it.kind == kind }?.id ?: active.firstOrNull()?.id ?: AccountIds.EFECTIVO
+    }
 
     val movements: StateFlow<List<Movement>> =
         db.movementDao().observeAll().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
@@ -48,8 +76,11 @@ class FinanzasViewModel(app: Application) : AndroidViewModel(app) {
         combine(goalList, movements) { g, m -> Calculator.goals(g, m) }
             .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
+    val recurring: StateFlow<List<RecurringPayment>> =
+        db.recurringDao().observeAll().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
     val dashboard: StateFlow<Dashboard> =
-        combine(accounts, movements, settings) { a, m, s -> Calculator.dashboard(a, m, s) }
+        combine(accounts, movements, settings, recurring) { a, m, s, r -> Calculator.dashboard(a, m, s, recurring = r) }
             .stateIn(
                 viewModelScope,
                 SharingStarted.Eagerly,
@@ -59,6 +90,26 @@ class FinanzasViewModel(app: Application) : AndroidViewModel(app) {
     // ---------- Perfil y calendario ----------
 
     fun setProfile(p: Profile) = settingsRepo.setProfile(p)
+    fun setName(name: String) = settingsRepo.setName(name)
+    fun setSalary(cents: Long) = settingsRepo.setSalary(cents)
+
+    fun completeOnboarding(r: OnboardingResult) {
+        settingsRepo.completeOnboarding(r.name, r.profile, r.salaryCents, r.schedule)
+        if (r.profile == Profile.SUELDO && r.salaryCents > 0) {
+            val monthly = Calculator.monthlySalary(settings.value)
+            settingsRepo.setExtras(
+                r.gratiOn, Extras.suggestedAmount(ExtraKind.GRATIFICACION, monthly),
+                r.ctsOn, Extras.suggestedAmount(ExtraKind.CTS, monthly),
+            )
+            if (r.createEmergency) createEmergencyFund(Calculator.emergencyTarget(monthly, 3))
+        }
+    }
+
+    /** Registra el sueldo con un toque (entra al Banco). */
+    fun registerSalary(cents: Long) = addMovement(MovementType.INGRESO, cents, "Sueldo", "Sueldo", defaultAccountId(AccountKind.BANK))
+
+    /** "Ahora no" para el sueldo de ese día de pago. */
+    fun dismissSalary(payday: java.time.LocalDate) = settingsRepo.dismissSalary(payday.toEpochDay())
     fun setSchedule(type: ScheduleType, value: Long) = settingsRepo.setSchedule(type, value)
     fun setFixedPending(cents: Long) = settingsRepo.setFixedPending(cents)
     fun dismissFirstSteps() = settingsRepo.dismissFirstSteps()
@@ -68,9 +119,140 @@ class FinanzasViewModel(app: Application) : AndroidViewModel(app) {
         val movementSum = Calculator.balances(emptyList(), movements.value)
         viewModelScope.launch {
             db.accountDao().upsertAll(
-                AccountIds.ALL.map { id -> Account(id, (current[id] ?: 0L) - (movementSum[id] ?: 0L)) },
+                accounts.value.filter { it.id in current }.map { a ->
+                    a.copy(initialCents = (current[a.id] ?: 0L) - (movementSum[a.id] ?: 0L))
+                },
             )
             settingsRepo.markBalancesSet()
+        }
+    }
+
+    // ---------- Billeteras ----------
+
+    /**
+     * Crea una billetera. [currentCents] es lo que tiene ahora (para tarjetas, lo que debe, en positivo).
+     */
+    fun addAccount(
+        name: String,
+        kind: AccountKind,
+        presetKey: String,
+        currentCents: Long,
+        creditLimitCents: Long? = null,
+        payDay: Int? = null,
+    ) {
+        if (name.isBlank()) return
+        val order = (accounts.value.maxOfOrNull { it.sortOrder } ?: 0) + 1
+        viewModelScope.launch {
+            db.accountDao().upsertAll(
+                listOf(
+                    Account(
+                        id = "ACC" + System.currentTimeMillis(),
+                        initialCents = if (kind == AccountKind.CREDIT) -currentCents else currentCents,
+                        name = name.trim(),
+                        kind = kind,
+                        presetKey = presetKey,
+                        sortOrder = order,
+                        creditLimitCents = creditLimitCents,
+                        payDay = payDay,
+                    ),
+                ),
+            )
+        }
+    }
+
+    fun updateAccount(a: Account) {
+        viewModelScope.launch { db.accountDao().upsertAll(listOf(a)) }
+    }
+
+    /**
+     * Quita una billetera: si nunca se usó, se borra; si tiene movimientos pero saldo 0, se archiva.
+     * Devuelve por [onResult] el mensaje para mostrar.
+     */
+    fun removeAccount(a: Account, onResult: (String) -> Unit) {
+        val balance = Calculator.balances(accounts.value, movements.value)[a.id] ?: 0L
+        viewModelScope.launch {
+            val used = db.movementDao().countForAccount(a.id)
+            when {
+                used == 0 -> { db.accountDao().delete(a); onResult("${a.name} eliminada") }
+                balance == 0L -> { db.accountDao().upsertAll(listOf(a.copy(archived = true))); onResult("${a.name} archivada") }
+                else -> onResult("Primero deja ${a.name} en S/ 0 (muévela a otra billetera)")
+            }
+        }
+    }
+
+    // ---------- Presupuesto, gratificación, CTS, fondo de emergencia ----------
+
+    fun setBudgets(budgets: Map<String, Long>) = settingsRepo.setBudgets(budgets)
+
+    // ---------- Mi plan de gastos y notificaciones ----------
+
+    /** Guarda el plan; si [asBudget], también lo usa como presupuesto mensual. */
+    fun setPlan(items: List<PlanItem>, asBudget: Boolean) {
+        settingsRepo.setPlan(items)
+        if (asBudget) settingsRepo.setBudgets(settings.value.budgets + SpendingPlan.toBudgets(items))
+    }
+
+    fun setNotifications(morning: Boolean, morningHour: Int, night: Boolean, nightHour: Int, payments: Boolean) {
+        settingsRepo.setNotifications(morning, morningHour, night, nightHour, payments)
+        NotifScheduler.schedule(getApplication(), settings.value, replace = true)
+    }
+
+    fun markNotifAsked() = settingsRepo.markNotifAsked()
+
+    fun testNotifications() = NotifScheduler.testNow(getApplication())
+
+    fun setExtras(gratiOn: Boolean, gratiCents: Long, ctsOn: Boolean, ctsCents: Long) =
+        settingsRepo.setExtras(gratiOn, gratiCents, ctsOn, ctsCents)
+
+    fun dismissExtra(kind: ExtraKind) = settingsRepo.markExtraDone(Extras.key(kind, LocalDate.now()))
+
+    fun dismissEmergency() = settingsRepo.dismissEmergency()
+
+    /** Meta recomendada para el fondo de emergencia (3 meses de gastos). */
+    fun emergencyTarget(months: Int = 3): Long =
+        Calculator.emergencyTarget(
+            Calculator.monthlyExpenseEstimate(movements.value, recurring.value, settings.value),
+            months,
+        )
+
+    fun createEmergencyFund(targetCents: Long) =
+        createGoal("Fondo de emergencia", "emergencia", targetCents, null)
+
+    /**
+     * Registra la gratificación/CTS y la reparte: una parte al fondo de emergencia (lo crea si no existe),
+     * otra a una meta, y el resto queda libre.
+     */
+    fun distributeExtra(
+        kind: ExtraKind,
+        totalCents: Long,
+        accountId: String,
+        emergencyCents: Long,
+        goalId: Long?,
+        goalCents: Long,
+    ) {
+        if (totalCents <= 0) return
+        val today = LocalDate.now()
+        val label = Extras.label(kind, today)
+        val target = emergencyTarget()
+        viewModelScope.launch {
+            val now = System.currentTimeMillis()
+            db.movementDao().insertAll(
+                listOf(Movement(type = MovementType.INGRESO, amountCents = totalCents, category = "Bonos", description = label, accountId = accountId, timestamp = now)),
+            )
+            if (emergencyCents > 0) {
+                val emergencyId = goalList.value.firstOrNull { it.iconKey == "emergencia" }?.id
+                    ?: db.goalDao().insert(Goal(name = "Fondo de emergencia", iconKey = "emergencia", targetCents = target.coerceAtLeast(emergencyCents), createdAt = now))
+                db.movementDao().insertAll(
+                    listOf(Movement(type = MovementType.AHORRO, amountCents = emergencyCents, category = Categories.AHORRO, description = "$label → fondo de emergencia", accountId = accountId, timestamp = now + 1, goalId = emergencyId)),
+                )
+            }
+            if (goalId != null && goalCents > 0) {
+                val name = goalList.value.firstOrNull { it.id == goalId }?.name ?: "meta"
+                db.movementDao().insertAll(
+                    listOf(Movement(type = MovementType.AHORRO, amountCents = goalCents, category = Categories.AHORRO, description = "$label → $name", accountId = accountId, timestamp = now + 2, goalId = goalId)),
+                )
+            }
+            settingsRepo.markExtraDone(Extras.key(kind, today))
         }
     }
 
@@ -95,7 +277,14 @@ class FinanzasViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun addMovement(type: MovementType, cents: Long, category: String, description: String, accountId: String) {
+    fun addMovement(
+        type: MovementType,
+        cents: Long,
+        category: String,
+        description: String,
+        accountId: String,
+        timestamp: Long = System.currentTimeMillis(),
+    ) {
         if (cents <= 0) return
         viewModelScope.launch {
             db.movementDao().insertAll(
@@ -106,10 +295,73 @@ class FinanzasViewModel(app: Application) : AndroidViewModel(app) {
                         category = category,
                         description = description.trim().ifBlank { category },
                         accountId = accountId,
-                        timestamp = System.currentTimeMillis(),
+                        timestamp = timestamp,
                     ),
                 ),
             )
+        }
+    }
+
+    /** Mover plata entre tus billeteras (no es gasto ni ingreso). */
+    fun addTransfer(cents: Long, from: String, to: String, note: String, timestamp: Long = System.currentTimeMillis()) {
+        if (cents <= 0 || from == to) return
+        viewModelScope.launch {
+            db.movementDao().insertAll(
+                listOf(
+                    Movement(
+                        type = MovementType.TRANSFERENCIA,
+                        amountCents = cents,
+                        category = Categories.TRANSFERENCIA,
+                        description = note.trim().ifBlank { "${accountName(from)} → ${accountName(to)}" },
+                        accountId = from,
+                        toAccountId = to,
+                        timestamp = timestamp,
+                    ),
+                ),
+            )
+        }
+    }
+
+    // ---------- Pagos fijos ----------
+
+    fun saveRecurring(r: RecurringPayment) {
+        if (r.name.isBlank() || r.amountCents <= 0) return
+        viewModelScope.launch {
+            if (r.id == 0L) db.recurringDao().insert(r) else db.recurringDao().update(r)
+        }
+    }
+
+    fun deleteRecurring(r: RecurringPayment) {
+        viewModelScope.launch { db.recurringDao().delete(r) }
+    }
+
+    /**
+     * Paga el próximo vencimiento: crea el gasto (marcado como pago fijo) y avanza al mes siguiente.
+     * Devuelve el mensaje para el aviso.
+     */
+    fun payRecurring(r: RecurringPayment): String {
+        val today = LocalDate.now()
+        val updated = Recurring.afterPayment(r, today)
+        viewModelScope.launch {
+            db.movementDao().insertAll(
+                listOf(
+                    Movement(
+                        type = MovementType.GASTO,
+                        amountCents = r.amountCents,
+                        category = r.category,
+                        description = r.name,
+                        accountId = r.accountId,
+                        timestamp = System.currentTimeMillis(),
+                        recurringId = r.id,
+                    ),
+                ),
+            )
+            db.recurringDao().update(updated)
+        }
+        return when {
+            !updated.active -> "¡Terminaste de pagar ${r.name}! 🎉"
+            updated.remainingInstallments != null -> "${r.name} pagado · faltan ${updated.remainingInstallments} cuotas"
+            else -> "${r.name} pagado · ${Money.short(r.amountCents)}"
         }
     }
 
@@ -174,7 +426,7 @@ class FinanzasViewModel(app: Application) : AndroidViewModel(app) {
                             amountCents = progress.savedCents,
                             category = Categories.RETIRO,
                             description = "Cierre de ${progress.goal.name}",
-                            accountId = AccountIds.EFECTIVO,
+                            accountId = defaultAccountId(AccountKind.CASH),
                             timestamp = System.currentTimeMillis(),
                             goalId = progress.goal.id,
                         ),
@@ -208,3 +460,14 @@ class FinanzasViewModel(app: Application) : AndroidViewModel(app) {
     fun addIdea(text: String) = settingsRepo.addIdea(text)
     fun removeIdea(index: Int) = settingsRepo.removeIdea(index)
 }
+
+/** Lo que se responde en la bienvenida. */
+data class OnboardingResult(
+    val name: String,
+    val profile: Profile,
+    val salaryCents: Long = 0,
+    val schedule: Pair<ScheduleType, Long>? = null,
+    val gratiOn: Boolean = false,
+    val ctsOn: Boolean = false,
+    val createEmergency: Boolean = false,
+)

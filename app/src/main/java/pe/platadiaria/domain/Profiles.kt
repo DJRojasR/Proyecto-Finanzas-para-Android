@@ -73,10 +73,11 @@ object Profiles {
         Profile.INDEPENDIENTE -> "tu próximo cobro"
     }
 
+    /** Pagos que no son de todos los meses (los mensuales van en "Pagos fijos"). */
     fun fixedLabel(p: Profile): String = when (p) {
-        Profile.ESTUDIANTE -> "¿Algo que pagar sí o sí antes? (pensión, recarga…)"
-        Profile.SUELDO -> "Pagos fijos pendientes (alquiler, luz, cuotas…)"
-        Profile.INDEPENDIENTE -> "Pagos fijos pendientes (alquiler, servicios, impuestos…)"
+        Profile.ESTUDIANTE -> "Otro pago pendiente (ej. una cuota de la U)"
+        Profile.SUELDO -> "Otro pago pendiente que no sea mensual"
+        Profile.INDEPENDIENTE -> "Otro pago pendiente (impuestos, proveedor…)"
     }
 
     fun quickHint(p: Profile): String = when (p) {

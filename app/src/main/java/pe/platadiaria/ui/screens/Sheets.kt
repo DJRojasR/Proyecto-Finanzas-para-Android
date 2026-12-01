@@ -41,7 +41,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import pe.platadiaria.data.AccountIds
+import pe.platadiaria.data.AccountKind
+import pe.platadiaria.ui.activeAccounts
+import androidx.compose.material3.TextButton
 import pe.platadiaria.data.Profile
 import pe.platadiaria.data.ScheduleType
 import pe.platadiaria.domain.Calculator
@@ -60,17 +62,24 @@ import pe.platadiaria.ui.theme.Tarjeta
 import pe.platadiaria.ui.theme.Texto
 import java.time.LocalDate
 
-/** Hoja: ¿cuánto tienes ahora en cada billetera? (+ pagos fijos pendientes) */
+/** Hoja: ¿cuánto tienes ahora en cada billetera? (+ otros pagos pendientes) */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun BalancesSheet(vm: FinanzasViewModel, onDismiss: () -> Unit) {
+fun BalancesSheet(vm: FinanzasViewModel, onDismiss: () -> Unit, onManage: () -> Unit = {}) {
     val dash by vm.dashboard.collectAsState()
     val settings by vm.settings.collectAsState()
     val profile = settings.profile ?: Profile.ESTUDIANTE
+    val accounts = activeAccounts()
 
+    // En tarjetas se escribe lo que DEBES (positivo).
     val values = remember {
         mutableStateMapOf<String, String>().apply {
-            if (settings.balancesSet) dash.balances.forEach { (id, c) -> put(id, Money.toInput(c)) }
+            if (settings.balancesSet) {
+                accounts.forEach { a ->
+                    val b = dash.balances[a.id] ?: 0L
+                    put(a.id, Money.toInput(if (a.kind == AccountKind.CREDIT) (-b).coerceAtLeast(0) else b))
+                }
+            }
         }
     }
     var fixed by remember { mutableStateOf(if (settings.fixedPendingCents > 0) Money.toInput(settings.fixedPendingCents) else "") }
@@ -90,22 +99,34 @@ fun BalancesSheet(vm: FinanzasViewModel, onDismiss: () -> Unit) {
                 .padding(bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text("¿Cuánto tienes ahora?", style = MaterialTheme.typography.titleLarge)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("¿Cuánto tienes ahora?", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                TextButton(onClick = onManage) { Text("Agregar o quitar") }
+            }
             Text("Pon lo que tienes de verdad. Deja en blanco lo que no uses.", style = MaterialTheme.typography.bodySmall)
-            AccountIds.ALL.forEach { id ->
-                MoneyField(value = values[id] ?: "", onValueChange = { values[id] = it }, label = AccountIds.label(id))
+            accounts.forEach { a ->
+                MoneyField(
+                    value = values[a.id] ?: "",
+                    onValueChange = { values[a.id] = it },
+                    label = if (a.kind == AccountKind.CREDIT) "${a.name} · ¿cuánto debes?" else a.name,
+                )
             }
             Spacer(Modifier.height(4.dp))
             MoneyField(
                 value = fixed,
                 onValueChange = { fixed = it },
                 label = Profiles.fixedLabel(profile),
-                supportingText = "Ese dinero lo apartamos antes de calcular cuánto puedes gastar.",
+                supportingText = "Los pagos de cada mes van en Metas → Pagos fijos.",
             )
             PrimaryButton(
                 text = "Guardar",
                 onClick = {
-                    vm.setCurrentBalances(AccountIds.ALL.associateWith { Money.parseCents(values[it] ?: "") ?: 0L })
+                    vm.setCurrentBalances(
+                        accounts.associate { a ->
+                            val v = Money.parseCents(values[a.id] ?: "") ?: 0L
+                            a.id to if (a.kind == AccountKind.CREDIT) -v else v
+                        },
+                    )
                     vm.setFixedPending(Money.parseCents(fixed) ?: 0L)
                     onDismiss()
                 },

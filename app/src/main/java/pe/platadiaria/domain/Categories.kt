@@ -15,8 +15,10 @@ object Categories {
     const val OTROS_INGRESOS = "Otros ingresos"
     const val AHORRO = "Ahorro"
     const val RETIRO = "Retiro de meta"
+    const val TRANSFERENCIA = "Transferencia"
 
     val expense: List<Pair<String, List<String>>> = listOf(
+        "Viajes" to listOf("viaje", "vuelo", "avion", "hotel", "hostal", "airbnb", "tour", "excursion"),
         "Transporte" to listOf(
             "pasaje", "combi", "bus", "micro", "metropolitano", "corredor", "taxi", "uber", "didi",
             "cabify", "indriver", "mototaxi", "moto", "colectivo", "tren", "linea 1", "gasolina", "peaje",
@@ -67,6 +69,7 @@ object Categories {
         MovementType.GASTO -> expenseNames
         MovementType.AHORRO -> listOf(AHORRO)
         MovementType.RETIRO -> listOf(RETIRO)
+        MovementType.TRANSFERENCIA -> listOf(TRANSFERENCIA)
     }
 
     fun defaultFor(type: MovementType): String = when (type) {
@@ -74,5 +77,6 @@ object Categories {
         MovementType.GASTO -> OTROS_GASTOS
         MovementType.AHORRO -> AHORRO
         MovementType.RETIRO -> RETIRO
+        MovementType.TRANSFERENCIA -> TRANSFERENCIA
     }
 }

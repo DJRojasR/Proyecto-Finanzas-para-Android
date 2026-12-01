@@ -5,7 +5,9 @@ import android.content.SharedPreferences
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import pe.platadiaria.domain.PlanItem
 import pe.platadiaria.domain.Profiles
+import pe.platadiaria.domain.SpendingPlan
 
 class SettingsRepository(context: Context) {
     private val sp: SharedPreferences =
@@ -15,6 +17,9 @@ class SettingsRepository(context: Context) {
     val state: StateFlow<SettingsState> = _state.asStateFlow()
 
     private fun read(): SettingsState = SettingsState(
+        userName = sp.getString(K_NAME, "") ?: "",
+        salaryCents = sp.getLong(K_SALARY, 0L),
+        salaryDismissedEpochDay = sp.getLong(K_SALARY_DISMISSED, 0L),
         profile = sp.getString(K_PROFILE, null)?.let { runCatching { Profile.valueOf(it) }.getOrNull() },
         scheduleType = sp.getString(K_SCHEDULE_TYPE, null)
             ?.let { runCatching { ScheduleType.valueOf(it) }.getOrNull() } ?: ScheduleType.NONE,
@@ -25,7 +30,55 @@ class SettingsRepository(context: Context) {
         fixedPendingCents = sp.getLong(K_FIXED, 0L),
         roadmapChecked = sp.getStringSet(K_ROADMAP, emptySet())?.toSet() ?: emptySet(),
         ideas = (sp.getString(K_IDEAS, "") ?: "").split(IDEA_SEPARATOR).filter { it.isNotBlank() },
+        budgets = decodeBudgets(sp.getString(K_BUDGETS, "") ?: ""),
+        gratiEnabled = sp.getBoolean(K_GRATI_ON, false),
+        gratiCents = sp.getLong(K_GRATI, 0L),
+        ctsEnabled = sp.getBoolean(K_CTS_ON, false),
+        ctsCents = sp.getLong(K_CTS, 0L),
+        extrasDone = sp.getStringSet(K_EXTRAS_DONE, emptySet())?.toSet() ?: emptySet(),
+        emergencyDismissed = sp.getBoolean(K_EMERGENCY_DISMISSED, false),
+        plan = SpendingPlan.decode(sp.getString(K_PLAN, "") ?: ""),
+        notifMorning = sp.getBoolean(K_N_MORNING, true),
+        morningHour = sp.getInt(K_N_MORNING_H, 8),
+        notifNight = sp.getBoolean(K_N_NIGHT, true),
+        nightHour = sp.getInt(K_N_NIGHT_H, 21),
+        notifPayments = sp.getBoolean(K_N_PAY, true),
+        notifAsked = sp.getBoolean(K_N_ASKED, false),
     )
+
+    fun setPlan(items: List<PlanItem>) = edit { putString(K_PLAN, SpendingPlan.encode(items)) }
+
+    fun setNotifications(morning: Boolean, morningHour: Int, night: Boolean, nightHour: Int, payments: Boolean) = edit {
+        putBoolean(K_N_MORNING, morning)
+        putInt(K_N_MORNING_H, morningHour.coerceIn(5, 12))
+        putBoolean(K_N_NIGHT, night)
+        putInt(K_N_NIGHT_H, nightHour.coerceIn(17, 23))
+        putBoolean(K_N_PAY, payments)
+    }
+
+    fun markNotifAsked() = edit { putBoolean(K_N_ASKED, true) }
+
+    private fun decodeBudgets(raw: String): Map<String, Long> =
+        raw.split("\n").mapNotNull { line ->
+            val parts = line.split("\t")
+            if (parts.size == 2) parts[1].toLongOrNull()?.let { parts[0] to it } else null
+        }.filter { it.second > 0 }.toMap()
+
+    /** Guarda todos los presupuestos (0 o ausente = sin presupuesto). */
+    fun setBudgets(budgets: Map<String, Long>) = edit {
+        putString(K_BUDGETS, budgets.filter { it.value > 0 }.entries.joinToString("\n") { "${it.key}\t${it.value}" })
+    }
+
+    fun setExtras(gratiOn: Boolean, gratiCents: Long, ctsOn: Boolean, ctsCents: Long) = edit {
+        putBoolean(K_GRATI_ON, gratiOn)
+        putLong(K_GRATI, gratiCents)
+        putBoolean(K_CTS_ON, ctsOn)
+        putLong(K_CTS, ctsCents)
+    }
+
+    fun markExtraDone(key: String) = edit { putStringSet(K_EXTRAS_DONE, _state.value.extrasDone + key) }
+
+    fun dismissEmergency() = edit { putBoolean(K_EMERGENCY_DISMISSED, true) }
 
     private fun edit(block: SharedPreferences.Editor.() -> Unit) {
         sp.edit().apply(block).apply()
@@ -44,6 +97,30 @@ class SettingsRepository(context: Context) {
             }
         }
     }
+
+    /** Termina la bienvenida: nombre, perfil y (si tiene sueldo) monto y calendario de pago. */
+    fun completeOnboarding(name: String, profile: Profile, salaryCents: Long, schedule: Pair<ScheduleType, Long>?) {
+        val (defType, defValue) = Profiles.defaultSchedule(profile)
+        edit {
+            putString(K_NAME, name.trim())
+            putString(K_PROFILE, profile.name)
+            putLong(K_SALARY, salaryCents)
+            if (schedule != null) {
+                putString(K_SCHEDULE_TYPE, schedule.first.name)
+                putLong(K_SCHEDULE_VALUE, schedule.second)
+                putBoolean(K_SCHEDULE_SET, true)
+            } else if (!sp.getBoolean(K_SCHEDULE_SET, false)) {
+                putString(K_SCHEDULE_TYPE, defType.name)
+                putLong(K_SCHEDULE_VALUE, defValue)
+            }
+        }
+    }
+
+    fun setName(name: String) = edit { putString(K_NAME, name.trim()) }
+
+    fun setSalary(cents: Long) = edit { putLong(K_SALARY, cents) }
+
+    fun dismissSalary(paydayEpochDay: Long) = edit { putLong(K_SALARY_DISMISSED, paydayEpochDay) }
 
     fun setSchedule(type: ScheduleType, value: Long) = edit {
         putString(K_SCHEDULE_TYPE, type.name)
@@ -78,6 +155,9 @@ class SettingsRepository(context: Context) {
     }
 
     private companion object {
+        const val K_NAME = "user_name"
+        const val K_SALARY = "salary_cents"
+        const val K_SALARY_DISMISSED = "salary_dismissed_day"
         const val K_PROFILE = "profile"
         const val K_SCHEDULE_TYPE = "schedule_type"
         const val K_SCHEDULE_VALUE = "schedule_value"
@@ -87,6 +167,20 @@ class SettingsRepository(context: Context) {
         const val K_FIXED = "fixed_pending_cents"
         const val K_ROADMAP = "roadmap_checked"
         const val K_IDEAS = "ideas"
+        const val K_BUDGETS = "budgets"
+        const val K_GRATI_ON = "grati_on"
+        const val K_GRATI = "grati_cents"
+        const val K_CTS_ON = "cts_on"
+        const val K_CTS = "cts_cents"
+        const val K_EXTRAS_DONE = "extras_done"
+        const val K_EMERGENCY_DISMISSED = "emergency_dismissed"
+        const val K_PLAN = "spending_plan"
+        const val K_N_MORNING = "notif_morning"
+        const val K_N_MORNING_H = "notif_morning_hour"
+        const val K_N_NIGHT = "notif_night"
+        const val K_N_NIGHT_H = "notif_night_hour"
+        const val K_N_PAY = "notif_payments"
+        const val K_N_ASKED = "notif_asked"
         const val IDEA_SEPARATOR = "\n"
     }
 }

@@ -5,6 +5,7 @@ import androidx.compose.material.icons.rounded.AccountBalance
 import androidx.compose.material.icons.rounded.BusinessCenter
 import androidx.compose.material.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.Checkroom
+import androidx.compose.material.icons.rounded.CreditCard
 import androidx.compose.material.icons.rounded.DeliveryDining
 import androidx.compose.material.icons.rounded.DirectionsBus
 import androidx.compose.material.icons.rounded.DirectionsCar
@@ -26,13 +27,16 @@ import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Smartphone
 import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.Storefront
+import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.VolunteerActivism
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material.icons.rounded.Work
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import pe.platadiaria.data.Account
 import pe.platadiaria.data.AccountIds
+import pe.platadiaria.data.AccountKind
 import pe.platadiaria.data.Profile
 import pe.platadiaria.domain.Categories
 
@@ -44,6 +48,7 @@ object Styles {
     fun category(name: String): Look = when (name) {
         // Gastos
         "Transporte" -> Look(Icons.Rounded.DirectionsBus, Color(0xFF2F6BFF))
+        "Viajes" -> Look(Icons.Rounded.Flight, Color(0xFF0EA5E9))
         "Comida" -> Look(Icons.Rounded.Restaurant, Color(0xFFFF8A00))
         "Delivery" -> Look(Icons.Rounded.DeliveryDining, Color(0xFFFF3D71))
         "Estudios" -> Look(Icons.Rounded.School, Color(0xFF7B5CFA))
@@ -68,16 +73,63 @@ object Styles {
         Categories.OTROS_INGRESOS -> Look(Icons.Rounded.MoreHoriz, Color(0xFF1FA463))
         // Metas
         Categories.AHORRO, Categories.RETIRO -> Look(Icons.Rounded.Savings, Color(0xFF7B5CFA))
+        Categories.TRANSFERENCIA -> Look(Icons.Rounded.SwapHoriz, Color(0xFF3D63F5))
         else -> Look(Icons.Rounded.MoreHoriz, Color(0xFF8A8AA3))
     }
 
-    fun account(id: String): Look = when (id) {
-        AccountIds.EFECTIVO -> Look(Icons.Rounded.AccountBalanceWallet, Color(0xFF1FA463))
-        AccountIds.YAPE -> Look(Icons.Rounded.Smartphone, Color(0xFF742284))
-        AccountIds.PLIN -> Look(Icons.Rounded.PhoneAndroid, Color(0xFF00A6C8))
-        AccountIds.BANCO -> Look(Icons.Rounded.AccountBalance, Color(0xFF2F6BFF))
-        else -> Look(Icons.Rounded.AccountBalanceWallet, Color(0xFF8A8AA3))
+    /** Color de cada opción del catálogo (colores aproximados de cada marca, sin logos). */
+    private fun presetColor(key: String): Color? = when (key) {
+        "efectivo" -> Color(0xFF1FA463)
+        "yape" -> Color(0xFF742284)
+        "plin" -> Color(0xFF00A6C8)
+        "mercadopago" -> Color(0xFF00A0E3)
+        "bim" -> Color(0xFFF08A00)
+        "paypal" -> Color(0xFF003087)
+        "banco" -> Color(0xFF2F6BFF)
+        "bcp" -> Color(0xFF0033A0)
+        "interbank" -> Color(0xFF00A651)
+        "bbva" -> Color(0xFF004481)
+        "scotiabank" -> Color(0xFFEC111A)
+        "bn" -> Color(0xFFB71C1C)
+        "banbif" -> Color(0xFF0062AE)
+        "pichincha" -> Color(0xFFE0A800)
+        "falabella" -> Color(0xFF2E7D32)
+        "ripley" -> Color(0xFF5B2C83)
+        "mibanco" -> Color(0xFF00A859)
+        "cajaarequipa" -> Color(0xFFD32F2F)
+        "cajahuancayo" -> Color(0xFFC62828)
+        "cajapiura" -> Color(0xFF1565C0)
+        "cajacusco" -> Color(0xFF8D1B3D)
+        else -> null
     }
+
+    private fun kindIcon(kind: AccountKind) = when (kind) {
+        AccountKind.CASH -> Icons.Rounded.AccountBalanceWallet
+        AccountKind.WALLET -> Icons.Rounded.Smartphone
+        AccountKind.BANK -> Icons.Rounded.AccountBalance
+        AccountKind.CREDIT -> Icons.Rounded.CreditCard
+    }
+
+    private fun kindColor(kind: AccountKind) = when (kind) {
+        AccountKind.CASH -> Color(0xFF1FA463)
+        AccountKind.WALLET -> Color(0xFF742284)
+        AccountKind.BANK -> Color(0xFF2F6BFF)
+        AccountKind.CREDIT -> Color(0xFF26265E)
+    }
+
+    /** Ícono y color de una billetera (por su opción de catálogo o, si es propia, por su tipo). */
+    fun account(a: Account?): Look {
+        if (a == null) return Look(Icons.Rounded.AccountBalanceWallet, Color(0xFF8A8AA3))
+        return look(a.kind, a.presetKey)
+    }
+
+    fun look(kind: AccountKind, presetKey: String): Look {
+        val icon = if (presetKey == "plin") Icons.Rounded.PhoneAndroid else kindIcon(kind)
+        return Look(icon, presetColor(presetKey) ?: kindColor(kind))
+    }
+
+    /** Compatibilidad: ícono por id de las 4 billeteras por defecto. */
+    fun account(id: String): Look = account(AccountIds.defaults.firstOrNull { it.id == id })
 
     /** Íconos disponibles para las metas. */
     val goalIcons: List<Pair<String, String>> = listOf(

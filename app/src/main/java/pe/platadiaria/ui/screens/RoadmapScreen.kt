@@ -69,26 +69,40 @@ val doneInThisVersion = listOf(
     "Varias metas de ahorro con aportes y retiros",
     "Editar y eliminar movimientos",
     "Análisis semanal y mensual con gráfico de dona",
+    "Intro animada y splash al abrir la app (0.3)",
+    "Animaciones: tarjetas que entran, montos que cuentan, botones con rebote (0.3)",
+    "Aviso flotante y vibración al guardar; confeti al completar una meta (0.3)",
+    "Registro por pasos: gasto o ingreso → categoría → monto, todo animado (0.4)",
+    "Tu nombre en el saludo; se puede cambiar en Ajustes (0.5)",
+    "Sueldo: monto y día de pago al empezar; aviso para registrarlo con un toque (0.5)",
+    "\"¿Recibiste plata?\" en un bloque verde con cuadritos grandes (0.5)",
+    "Pagos fijos mensuales y deudas en cuotas, con botón Pagar y aviso en Inicio (0.6)",
+    "Mover plata entre billeteras (cajero, pasar a Yape) sin contar como gasto (0.6)",
+    "Elegir la fecha del gasto: hoy, ayer u otra (0.6)",
+    "Los datos ya no se borran al actualizar la app (0.6)",
+    "Botón Gastos | Ingresos animado en Inicio (0.7)",
+    "Bancos y billeteras de Perú + propias, y tarjetas de crédito con deuda y día de pago (0.7)",
+    "Presupuesto mensual por categoría con avisos al 80 % y al pasarte (0.7)",
+    "Gratificación y CTS: aviso, registro y reparto; fondo de emergencia opcional (0.7)",
+    "Mi plan de gastos: cuánto gastas al día, semana o mes en cada cosa (0.8)",
+    "Notificaciones: mañana, noche, pagos por vencer, gratificación y CTS (0.8)",
 )
 
 val roadmap = listOf(
     RoadmapSection(
         title = "Versión 2: más para quien tiene sueldo fijo",
-        subtitle = "El perfil ya existe; falta profundizar.",
+        subtitle = "Presupuesto, gratificación, CTS y fondo de emergencia ya están. Lo que sigue:",
         highlight = true,
         items = listOf(
-            RoadmapItem("v2_presupuestos", "Presupuesto mensual por categoría", "Ej: S/ 150 al mes para transporte, con alertas."),
-            RoadmapItem("v2_fijos", "Pagos fijos programados", "Alquiler, luz, cuotas: se descuentan solos cada mes."),
-            RoadmapItem("v2_sueldo_auto", "Sueldo que se registra solo", "El día de pago aparece el ingreso para confirmarlo."),
-            RoadmapItem("v2_grati", "Plan para gratificación y CTS", "Qué hacer con la plata extra de julio y diciembre."),
-            RoadmapItem("v2_emergencia", "Fondo de emergencia recomendado", "Sugerir cuánto guardar según tus gastos."),
+            RoadmapItem("v2_cuotas_tarjeta", "Compras en cuotas con tarjeta", "Ver cuánto pagas cada mes por compras en cuotas."),
+            RoadmapItem("v2_estado_cuenta", "Fecha de cierre de la tarjeta", "Separar lo que va en este estado de cuenta y en el siguiente."),
+            RoadmapItem("v2_presupuesto_total", "Límite total del mes", "Además de los límites por categoría."),
         ),
     ),
     RoadmapSection(
         title = "Mejoras para todos",
         subtitle = "Para que registrar sea aún más fácil.",
         items = listOf(
-            RoadmapItem("b_notif", "Aviso diario", "Notificación en la mañana: \"Hoy puedes gastar S/ 18\"."),
             RoadmapItem("b_voz", "Registro por voz", "Dictar \"menú 12\" sin escribir."),
             RoadmapItem("b_cobro", "Recordatorios de cobro", "Avisar cuándo deben devolverte plata."),
             RoadmapItem("b_retos", "Retos", "Una semana sin delivery, ahorrar S/ 100 en un mes."),
@@ -96,6 +110,9 @@ val roadmap = listOf(
             RoadmapItem("b_exportar", "Exportar a Excel o PDF"),
             RoadmapItem("b_ia", "Registro con IA", "Entender frases más libres que las reglas actuales."),
             RoadmapItem("b_oscuro", "Modo oscuro"),
+            RoadmapItem("b_racha", "Racha de días registrando", "🔥 5 días seguidos: motiva a volver cada día."),
+            RoadmapItem("b_logros", "Logros e insignias", "Primera meta, semana sin delivery, 30 días registrando…"),
+            RoadmapItem("b_widget", "Widget en la pantalla del celular", "Ver \"Hoy puedes gastar\" sin abrir la app."),
         ),
     ),
     RoadmapSection(
@@ -135,7 +152,7 @@ fun RoadmapScreen(vm: FinanzasViewModel, nav: Nav) {
 
         item {
             AppCard(Modifier.fillMaxWidth()) {
-                Text("Listo en esta versión (0.2)", style = MaterialTheme.typography.titleMedium, color = Verde)
+                Text("Listo hasta ahora", style = MaterialTheme.typography.titleMedium, color = Verde)
                 Spacer(Modifier.height(8.dp))
                 doneInThisVersion.forEach {
                     Row(Modifier.padding(vertical = 4.dp)) {

@@ -1,4 +1,4 @@
-# Plata Diaria · Beta 0.2
+# Plata Diaria · Beta 0.8
 
 App Android (Kotlin + Jetpack Compose) que te dice **cuánto puedes gastar hoy** sin quedarte en cero antes de tu próxima plata.
 
@@ -6,10 +6,12 @@ App Android (Kotlin + Jetpack Compose) que te dice **cuánto puedes gastar hoy**
 1. Android Studio → **File › Open** → esta carpeta.
 2. Espera el *Gradle Sync* y ejecuta en un celular o emulador (Android 8.0+).
 
-> Si ya tenías instalada la versión 0.1, la app empezará de cero (en la beta, al cambiar la base de datos se borran los datos de prueba).
+> Desde la 0.6 los datos **se conservan** al actualizar. Cada cambio de tablas en `data/` necesita una `Migration` en `AppDatabase.kt` (ver `MIGRATION_2_3`).
 
-## Al entrar: una sola pregunta
-**¿Cómo recibes tu dinero?**
+## Al entrar: bienvenida en pasos cortos
+1. **¿Cómo te llamas?** (se usa en el saludo; se cambia en Ajustes)
+2. **¿Cómo recibes tu dinero?**
+3. Solo si tiene sueldo fijo: **¿cuánto recibes y cuándo te pagan?** (opcional). El día de pago, Inicio muestra una tarjeta para registrar el sueldo con un toque.
 
 | Perfil | Categorías que ve | Calendario por defecto |
 |---|---|---|
@@ -21,13 +23,32 @@ Todo lo que cambia por perfil está en `domain/Profiles.kt`.
 Los saldos y la fecha de pago se piden **después**, desde la tarjeta "Primeros pasos" en Inicio.
 
 ## Pantallas
-- **Inicio**: tarjeta oscura con "Hoy puedes gastar", billeteras (Efectivo, Yape, Plin, Banco), registro escrito ("menú 12, pasaje 2.50"), cuadrícula de categorías de colores y últimos movimientos.
-- **Botón +** (barra flotante): registrar con teclado numérico grande, categoría y billetera.
+- **Inicio**: tarjeta oscura con "Hoy puedes gastar", billeteras (Efectivo, Yape, Plin, Banco), cuadrícula de gastos, chips de ingresos y últimos movimientos.
+- **Registro por pasos** (`ui/screens/QuickAddSheet.kt`), gastos e ingresos separados:
+  - Desde una categoría (ej. Transporte) → directo al monto, sin otras opciones.
+  - Desde el botón **+** → ¿Gasto o ingreso? → solo categorías de ese tipo → monto.
+  - Cada paso entra deslizándose; el ícono hace "pop" y el monto salta con cada tecla.
 - **Movimientos**: por mes, con entradas y salidas, filtros y agrupado por día. Toca uno para editarlo o eliminarlo.
 - **Análisis**: semana o mes, gráfico de dona por categoría, gasto por día y frases sobre tus hábitos.
+- **Gastos | Ingresos**: un solo bloque en Inicio con un botón para alternar (animado). Muestra lo del mes; si una categoría tiene presupuesto, aparece una barrita.
+- **Billeteras** (`ui/screens/AccountsScreen.kt`, catálogo en `domain/AccountCatalog.kt`): bancos y cajas de Perú, billeteras digitales, propias con nombre libre y **tarjetas de crédito** (deuda, línea y día de pago). Compras con tarjeta cuentan como gasto; la deuda se descuenta de lo que tienes; se paga con "Mover" desde el banco. Inicio avisa unos días antes del pago.
+- **Presupuesto mensual** (Análisis): límite por categoría, avisos al 80 % y al pasarte.
+- **Gratificación y CTS** (sueldo fijo): en julio/diciembre y mayo/noviembre aparece un aviso para registrarla y repartirla (fondo de emergencia, una meta, para ti).
+- **Fondo de emergencia** (opcional): meta recomendada de 3 o 6 meses de gastos.
+- **Mi plan de gastos** (`ui/screens/PlanScreen.kt`, lógica en `domain/SpendingPlan.kt`): el usuario dice cuánto gasta en cada categoría y cada cuánto (al día con días por semana, a la semana, al mes). Calcula el total del mes, lo compara con lo que recibe y puede usarse como presupuesto. En Inicio aparece "Tu plan de hoy".
+- **Notificaciones** (`notify/Notifications.kt`, WorkManager): mañana ("Hoy puedes gastar S/ X" + plan de hoy), pagos fijos y tarjetas que vencen hoy/mañana, gratificación/CTS, y en la noche un recordatorio o el resumen frente a tu plan. Horas y switches en Ajustes; botón "Probar ahora".
+- **Pagos fijos** (pestaña en Metas, `ui/screens/RecurringScreen.kt`): alquiler, pensión, Netflix… o deudas **en cuotas** que se terminan solas. Se apartan automáticamente del "Hoy puedes gastar"; los que vencen en ≤3 días aparecen en Inicio con botón **Pagar** (pagarlos no cuenta como "te pasaste").
+- **Mover plata** (botón en Billeteras o en +): de Banco a Efectivo, a Yape… No cuenta como gasto ni ingreso.
+- **Fecha**: al registrar se elige Hoy, Ayer u Otra fecha.
 - **Metas**: varias metas de ahorro, cada una con su progreso, aportes, retiros y "cuánto guardar por semana". También está la pestaña **Deudas**.
 - **Próximamente** (💡 arriba): lo que viene después, incluida la versión 2 para sueldo fijo, y tus ideas.
 - **Ajustes** (⚙️): cambiar perfil, calendario de pago, saldos y pagos fijos.
+
+## Animaciones (0.3)
+- **Splash + intro** (`ui/Intro.kt`): moneda que gira y rebota, brillos y el nombre. Se salta tocando.
+- **Movimiento** (`ui/Motion.kt`): `entrance()` para entradas escalonadas, `pressScale()` para el rebote al tocar, `AnimatedAmountText` para montos que cuentan.
+- **Confeti** (`ui/Confetti.kt`): al completar una meta.
+- **Aviso flotante**: al guardar, con vibración suave (en `ui/PlataApp.kt`).
 
 ## El cálculo
 ```

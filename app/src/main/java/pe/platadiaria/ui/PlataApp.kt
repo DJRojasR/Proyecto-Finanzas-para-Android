@@ -1,13 +1,28 @@
 package pe.platadiaria.ui
 
+import android.graphics.Color as AndroidColor
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -17,11 +32,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.PieChart
 import androidx.compose.material.icons.rounded.ReceiptLong
@@ -31,8 +48,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -40,10 +60,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.delay
 import pe.platadiaria.data.Movement
 import pe.platadiaria.data.MovementType
 import pe.platadiaria.ui.screens.AnalyticsScreen
@@ -59,6 +86,7 @@ import pe.platadiaria.ui.screens.SettingsScreen
 import pe.platadiaria.ui.theme.FondoDegradado
 import pe.platadiaria.ui.theme.MoradoDegradado
 import pe.platadiaria.ui.theme.Noche
+import pe.platadiaria.ui.theme.Verde
 
 enum class Screen(val title: String, val tab: Boolean) {
     INICIO("Inicio", true),
@@ -74,9 +102,12 @@ data class QuickAddRequest(
     val type: MovementType = MovementType.GASTO,
     val category: String? = null,
     val editing: Movement? = null,
+    /** Para "Pagar tarjeta": destino y monto ya puestos. */
+    val toAccountId: String? = null,
+    val presetCents: Long? = null,
 )
 
-enum class SheetKind { BALANCES, SCHEDULE }
+enum class SheetKind { BALANCES, SCHEDULE, ACCOUNTS, PLAN }
 
 /** Acciones de navegación que reciben las pantallas. */
 class Nav(
@@ -84,31 +115,84 @@ class Nav(
     val quickAdd: (QuickAddRequest) -> Unit,
     val openSheet: (SheetKind) -> Unit,
     val back: () -> Unit,
+    /** Muestra un aviso flotante arriba (con vibración suave). */
+    val toast: (String) -> Unit,
+    /** Abre Metas directamente en la pestaña "Pagos fijos". */
+    val openPayments: () -> Unit = {},
 )
 
 @Composable
 fun PlataApp(vm: FinanzasViewModel = viewModel()) {
     val settings by vm.settings.collectAsState()
-    val profile = settings.profile
-    if (profile == null) {
-        OnboardingScreen(onChoose = vm::setProfile)
-    } else {
-        MainShell(vm)
+    var showIntro by rememberSaveable { mutableStateOf(true) }
+    var revealApp by rememberSaveable { mutableStateOf(false) }
+    val context = LocalContext.current
+
+    // Íconos de la barra de estado: claros durante la intro (fondo oscuro), oscuros después.
+    LaunchedEffect(showIntro) {
+        if (!showIntro) {
+            (context as? ComponentActivity)?.enableEdgeToEdge(
+                statusBarStyle = SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT),
+                navigationBarStyle = SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT),
+            )
+        }
+    }
+
+    Box(Modifier.fillMaxSize()) {
+        if (revealApp || !showIntro) {
+            val profile = settings.profile
+            if (profile == null) {
+                OnboardingScreen(onFinish = vm::completeOnboarding)
+            } else {
+                MainShell(vm)
+            }
+        }
+        if (showIntro) {
+            IntroAnimation(
+                onReveal = { revealApp = true },
+                onFinished = { showIntro = false },
+            )
+        }
     }
 }
 
 @Composable
 private fun MainShell(vm: FinanzasViewModel) {
+    val accounts by vm.accounts.collectAsState()
+    CompositionLocalProvider(LocalAccounts provides accounts.ifEmpty { pe.platadiaria.data.AccountIds.defaults }) {
+        MainShellContent(vm)
+    }
+}
+
+@Composable
+private fun MainShellContent(vm: FinanzasViewModel) {
     var screen by rememberSaveable { mutableStateOf(Screen.INICIO) }
     var lastTab by rememberSaveable { mutableStateOf(Screen.INICIO) }
     var quickAdd by remember { mutableStateOf<QuickAddRequest?>(null) }
     var sheet by remember { mutableStateOf<SheetKind?>(null) }
+    var goalsTab by rememberSaveable { mutableIntStateOf(0) }
+
+    // Aviso flotante
+    var toastText by remember { mutableStateOf("") }
+    var toastId by remember { mutableIntStateOf(0) }
+    var toastVisible by remember { mutableStateOf(false) }
+    val haptic = LocalHapticFeedback.current
+    LaunchedEffect(toastId) {
+        if (toastId > 0) {
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            toastVisible = true
+            delay(2600)
+            toastVisible = false
+        }
+    }
 
     val nav = Nav(
         go = { s -> if (s.tab) lastTab = s; screen = s },
         quickAdd = { quickAdd = it },
         openSheet = { sheet = it },
         back = { screen = lastTab },
+        toast = { msg -> toastText = msg; toastId++ },
+        openPayments = { goalsTab = 1; lastTab = Screen.METAS; screen = Screen.METAS },
     )
 
     BackHandler(enabled = screen != Screen.INICIO) {
@@ -117,13 +201,23 @@ private fun MainShell(vm: FinanzasViewModel) {
     }
 
     Box(Modifier.fillMaxSize().background(FondoDegradado)) {
-        when (screen) {
-            Screen.INICIO -> HomeScreen(vm, nav)
-            Screen.MOVIMIENTOS -> HistoryScreen(vm, nav)
-            Screen.ANALISIS -> AnalyticsScreen(vm, nav)
-            Screen.METAS -> GoalsScreen(vm, nav)
-            Screen.PROXIMAMENTE -> RoadmapScreen(vm, nav)
-            Screen.AJUSTES -> SettingsScreen(vm, nav)
+        // Transición suave entre pantallas
+        AnimatedContent(
+            targetState = screen,
+            transitionSpec = {
+                (fadeIn(tween(260)) + scaleIn(initialScale = 0.97f, animationSpec = tween(260)))
+                    .togetherWith(fadeOut(tween(140)))
+            },
+            label = "screens",
+        ) { s ->
+            when (s) {
+                Screen.INICIO -> HomeScreen(vm, nav)
+                Screen.MOVIMIENTOS -> HistoryScreen(vm, nav)
+                Screen.ANALISIS -> AnalyticsScreen(vm, nav)
+                Screen.METAS -> GoalsScreen(vm, nav, initialTab = goalsTab)
+                Screen.PROXIMAMENTE -> RoadmapScreen(vm, nav)
+                Screen.AJUSTES -> SettingsScreen(vm, nav)
+            }
         }
 
         AnimatedVisibility(
@@ -134,19 +228,54 @@ private fun MainShell(vm: FinanzasViewModel) {
         ) {
             PillNav(
                 current = screen,
-                onSelect = { nav.go(it) },
+                onSelect = { if (it == Screen.METAS) goalsTab = 0; nav.go(it) },
                 onAdd = { quickAdd = QuickAddRequest() },
             )
+        }
+
+        AnimatedVisibility(
+            visible = toastVisible,
+            enter = slideInVertically(spring(dampingRatio = 0.6f, stiffness = 400f)) { -it * 2 } + fadeIn(),
+            exit = slideOutVertically { -it * 2 } + fadeOut(),
+            modifier = Modifier.align(Alignment.TopCenter),
+        ) {
+            Toast(toastText)
         }
     }
 
     quickAdd?.let { req ->
-        QuickAddSheet(vm = vm, request = req, onDismiss = { quickAdd = null })
+        QuickAddSheet(vm = vm, request = req, onDismiss = { quickAdd = null }, onSaved = nav.toast)
     }
     when (sheet) {
-        SheetKind.BALANCES -> BalancesSheet(vm = vm, onDismiss = { sheet = null })
+        SheetKind.BALANCES -> BalancesSheet(vm = vm, onDismiss = { sheet = null }, onManage = { sheet = SheetKind.ACCOUNTS })
         SheetKind.SCHEDULE -> ScheduleSheet(vm = vm, onDismiss = { sheet = null })
+        SheetKind.ACCOUNTS -> pe.platadiaria.ui.screens.AccountsSheet(vm = vm, onDismiss = { sheet = null }, onToast = nav.toast)
+        SheetKind.PLAN -> pe.platadiaria.ui.screens.PlanSheet(vm = vm, onDismiss = { sheet = null }, onSaved = nav.toast)
         null -> Unit
+    }
+}
+
+/** Píldora oscura que aparece arriba: "Gasto guardado · te quedan S/ 12 hoy". */
+@Composable
+private fun Toast(text: String) {
+    Surface(
+        color = Noche,
+        shape = RoundedCornerShape(50),
+        shadowElevation = 12.dp,
+        modifier = Modifier
+            .statusBarsPadding()
+            .padding(top = 10.dp, start = 24.dp, end = 24.dp),
+    ) {
+        Row(
+            Modifier.padding(start = 8.dp, end = 18.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.size(28.dp).clip(CircleShape).background(Verde), contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+            }
+            Spacer(Modifier.width(10.dp))
+            Text(text, color = Color.White, style = MaterialTheme.typography.labelLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
     }
 }
 
@@ -177,13 +306,14 @@ private fun PillNav(current: Screen, onSelect: (Screen) -> Unit, onAdd: () -> Un
         ) {
             tabs.forEachIndexed { i, tab ->
                 if (i == 2) {
-                    // Botón + al centro
+                    val interaction = remember { MutableInteractionSource() }
                     Box(
                         Modifier
+                            .pressScale(interaction, pressedScale = 0.85f)
                             .size(50.dp)
                             .clip(CircleShape)
                             .background(MoradoDegradado)
-                            .clickable(onClick = onAdd),
+                            .clickable(interactionSource = interaction, indication = LocalIndication.current, onClick = onAdd),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(Icons.Rounded.Add, contentDescription = "Registrar", tint = Color.White)
@@ -197,19 +327,35 @@ private fun PillNav(current: Screen, onSelect: (Screen) -> Unit, onAdd: () -> Un
 
 @Composable
 private fun NavItem(tab: Screen, selected: Boolean, onClick: () -> Unit) {
+    val bgAlpha by animateFloatAsState(if (selected) 1f else 0f, tween(250), label = "navBg")
+    val hPad by animateDpAsState(if (selected) 16.dp else 13.dp, label = "navPad")
+    val interaction = remember { MutableInteractionSource() }
     Row(
         Modifier
+            .pressScale(interaction, pressedScale = 0.9f)
             .height(50.dp)
             .clip(RoundedCornerShape(50))
-            .background(if (selected) MoradoDegradado else androidx.compose.ui.graphics.SolidColor(Color.Transparent))
-            .clickable(onClick = onClick)
-            .padding(horizontal = if (selected) 16.dp else 13.dp),
+            .drawBehind {
+                drawRoundRect(
+                    brush = MoradoDegradado,
+                    alpha = bgAlpha,
+                    cornerRadius = CornerRadius(size.height / 2, size.height / 2),
+                )
+            }
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .padding(horizontal = hPad),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(tab.icon(), contentDescription = tab.title, tint = if (selected) Color.White else Color.White.copy(alpha = 0.6f))
-        if (selected) {
-            Spacer(Modifier.width(6.dp))
-            Text(tab.title, color = Color.White, style = MaterialTheme.typography.labelLarge)
+        Icon(tab.icon(), contentDescription = tab.title, tint = Color.White.copy(alpha = 0.6f + 0.4f * bgAlpha))
+        AnimatedVisibility(
+            visible = selected,
+            enter = expandHorizontally() + fadeIn(),
+            exit = shrinkHorizontally() + fadeOut(),
+        ) {
+            Row {
+                Spacer(Modifier.width(6.dp))
+                Text(tab.title, color = Color.White, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+            }
         }
     }
 }

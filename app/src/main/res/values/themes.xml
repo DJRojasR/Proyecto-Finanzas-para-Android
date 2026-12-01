@@ -1,4 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.PlataDiaria" parent="android:Theme.Material.Light.NoActionBar" />
+    <style name="Theme.PlataDiaria" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/splash_background</item>
+    </style>
+
+    <!-- Pantalla de arranque del sistema (Android 12+ y compatibilidad). Luego sigue la intro animada. -->
+    <style name="Theme.PlataDiaria.Starting" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/splash_background</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>
+        <item name="postSplashScreenTheme">@style/Theme.PlataDiaria</item>
+    </style>
 </resources>

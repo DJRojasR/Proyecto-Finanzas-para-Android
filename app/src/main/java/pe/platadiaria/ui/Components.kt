@@ -1,6 +1,11 @@
 package pe.platadiaria.ui
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -36,6 +41,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -168,13 +174,15 @@ fun CircleIconButton(icon: ImageVector, contentDescription: String, onClick: () 
 /** Botón principal morado tipo píldora. */
 @Composable
 fun PrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
+    val interaction = remember { MutableInteractionSource() }
     Box(
         modifier
+            .pressScale(interaction, pressedScale = 0.96f)
             .fillMaxWidth()
             .height(56.dp)
             .clip(RoundedCornerShape(50))
             .background(if (enabled) MoradoDegradado else Brush.horizontalGradient(listOf(Borde, Borde)))
-            .clickable(enabled = enabled, onClick = onClick),
+            .clickable(interactionSource = interaction, indication = LocalIndication.current, enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Text(text, color = if (enabled) Color.White else TextoSuave, style = MaterialTheme.typography.titleMedium)
@@ -305,13 +313,15 @@ fun Keypad(onKey: (Char) -> Unit, modifier: Modifier = Modifier) {
         rows.forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 row.forEach { c ->
+                    val interaction = remember { MutableInteractionSource() }
                     Box(
                         Modifier
                             .weight(1f)
+                            .pressScale(interaction, pressedScale = 0.9f)
                             .height(52.dp)
                             .clip(RoundedCornerShape(16.dp))
                             .background(Color(0xFFF2F0F8))
-                            .clickable { onKey(c) },
+                            .clickable(interactionSource = interaction, indication = LocalIndication.current) { onKey(c) },
                         contentAlignment = Alignment.Center,
                     ) {
                         if (c == '<') {
@@ -351,6 +361,10 @@ fun ProgressBar(
     track: Color = Color(0xFFECEAF4),
     brush: Brush = MoradoDegradado,
 ) {
+    // La barra se "llena" de forma animada cada vez que cambia el valor.
+    val anim = remember { Animatable(0f) }
+    LaunchedEffect(fraction) { anim.animateTo(fraction.coerceIn(0f, 1f), tween(800, easing = FastOutSlowInEasing)) }
+    val shown = anim.value
     Box(
         modifier
             .fillMaxWidth()
@@ -358,10 +372,10 @@ fun ProgressBar(
             .clip(RoundedCornerShape(50))
             .background(track),
     ) {
-        if (fraction > 0f) {
+        if (shown > 0.001f) {
             Box(
                 Modifier
-                    .fillMaxWidth(fraction.coerceIn(0.03f, 1f))
+                    .fillMaxWidth(shown.coerceIn(0.03f, 1f))
                     .fillMaxHeight()
                     .clip(RoundedCornerShape(50))
                     .background(brush),
@@ -375,10 +389,11 @@ fun ProgressBar(
 fun StripesProgress(fraction: Float, modifier: Modifier = Modifier) {
     val start = Color(0xFFFF7A9A)
     val end = Color(0xFF4CC38A)
+    val grow = rememberGrow(fraction, durationMillis = 1000)
     Canvas(modifier.fillMaxWidth().height(30.dp)) {
         val n = 26
         val gap = size.width / n
-        val marker = (fraction.coerceIn(0f, 1f) * (n - 1)).toInt()
+        val marker = (fraction.coerceIn(0f, 1f) * grow * (n - 1)).toInt()
         for (i in 0 until n) {
             val x = gap * i + gap / 2
             val base = lerp(start, end, i / (n - 1f))
@@ -402,6 +417,7 @@ fun StripesProgress(fraction: Float, modifier: Modifier = Modifier) {
 @Composable
 fun DayBars(values: List<Long>, labels: List<String>, modifier: Modifier = Modifier, highlight: Int = -1) {
     val max = (values.maxOrNull() ?: 0L).coerceAtLeast(1L)
+    val grow = rememberGrow(values)
     Row(
         modifier.fillMaxWidth().height(130.dp),
         horizontalArrangement = Arrangement.spacedBy(if (values.size > 10) 2.dp else 8.dp),
@@ -415,7 +431,7 @@ fun DayBars(values: List<Long>, labels: List<String>, modifier: Modifier = Modif
             ) {
                 val f = (v.toFloat() / max).coerceIn(0.03f, 1f)
                 Canvas(Modifier.fillMaxWidth().weight(1f)) {
-                    val h = size.height * f
+                    val h = size.height * f * grow
                     drawRoundRect(
                         brush = if (i == highlight) Brush.verticalGradient(listOf(Morado, Color(0xFF5B4BDB)))
                         else Brush.verticalGradient(listOf(Morado.copy(alpha = 0.45f), Morado.copy(alpha = 0.25f))),
@@ -486,19 +502,24 @@ fun DateButton(
     }
 }
 
-/** Fila de chips para elegir billetera. */
+/** Fila de chips para elegir billetera (las del usuario, sin archivadas). */
 @Composable
-fun AccountSelector(selected: String, onSelect: (String) -> Unit, modifier: Modifier = Modifier) {
+fun AccountSelector(
+    selected: String,
+    onSelect: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    filter: (pe.platadiaria.data.Account) -> Boolean = { true },
+) {
     Row(
         modifier.horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        AccountIds.ALL.forEach { id ->
+        activeAccounts().filter(filter).forEach { a ->
             SelectChip(
-                label = AccountIds.label(id),
-                selected = id == selected,
-                onClick = { onSelect(id) },
-                look = Styles.account(id),
+                label = a.name,
+                selected = a.id == selected,
+                onClick = { onSelect(a.id) },
+                look = Styles.account(a),
             )
         }
     }

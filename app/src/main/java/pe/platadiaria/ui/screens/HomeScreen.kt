@@ -1,6 +1,63 @@
 package pe.platadiaria.ui.screens
 
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.material.icons.rounded.Payments
+import androidx.compose.material.icons.rounded.SouthWest
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.graphics.graphicsLayer
+import pe.platadiaria.domain.Calculator
+import pe.platadiaria.ui.theme.VerdeSuave
+import java.time.LocalDate
+import androidx.compose.material.icons.rounded.SwapHoriz
+import pe.platadiaria.data.RecurringPayment
+import pe.platadiaria.domain.DueStatus
+import pe.platadiaria.domain.Recurring
+import pe.platadiaria.ui.theme.Azul
+import pe.platadiaria.ui.theme.AzulSuave
+import pe.platadiaria.ui.theme.Rojo
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
+import pe.platadiaria.domain.SpendingPlan
+import pe.platadiaria.domain.TodayPlanLine
+import pe.platadiaria.notify.Notifier
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.draw.shadow
+import pe.platadiaria.ui.LocalePe
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.border
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.NorthEast
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import pe.platadiaria.data.Account
+import pe.platadiaria.data.AccountKind
+import pe.platadiaria.domain.ExtraKind
+import pe.platadiaria.domain.Extras
+import pe.platadiaria.domain.PeriodSummary
+import pe.platadiaria.ui.activeAccounts
+import pe.platadiaria.ui.theme.Borde
+import pe.platadiaria.ui.theme.Morado
+import pe.platadiaria.ui.theme.Texto
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,22 +77,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
-import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -48,7 +98,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import pe.platadiaria.data.AccountIds
@@ -57,10 +106,11 @@ import pe.platadiaria.data.Profile
 import pe.platadiaria.data.SettingsState
 import pe.platadiaria.domain.Categories
 import pe.platadiaria.domain.Dashboard
-import pe.platadiaria.domain.ParsedMovement
 import pe.platadiaria.domain.Profiles
-import pe.platadiaria.domain.QuickParser
-import pe.platadiaria.ui.AmountText
+import pe.platadiaria.ui.AnimatedAmountText
+import pe.platadiaria.ui.entrance
+import pe.platadiaria.ui.pressScale
+import pe.platadiaria.ui.rememberEntranceState
 import pe.platadiaria.ui.AppCard
 import pe.platadiaria.ui.Badge
 import pe.platadiaria.ui.CircleIconButton
@@ -74,14 +124,11 @@ import pe.platadiaria.ui.SectionTitle
 import pe.platadiaria.ui.SheetKind
 import pe.platadiaria.ui.Styles
 import pe.platadiaria.ui.corto
-import pe.platadiaria.ui.fieldColors
 import pe.platadiaria.ui.soles
-import pe.platadiaria.ui.theme.Morado
 import pe.platadiaria.ui.theme.MoradoDegradado
 import pe.platadiaria.ui.theme.MoradoSuave
 import pe.platadiaria.ui.theme.NocheClaro
 import pe.platadiaria.ui.theme.NocheDegradado
-import pe.platadiaria.ui.theme.Texto
 import pe.platadiaria.ui.theme.TextoSuave
 import pe.platadiaria.ui.theme.Verde
 
@@ -90,49 +137,144 @@ fun HomeScreen(vm: FinanzasViewModel, nav: Nav) {
     val dash by vm.dashboard.collectAsState()
     val settings by vm.settings.collectAsState()
     val movements by vm.movements.collectAsState()
+    val recurring by vm.recurring.collectAsState()
+    val accounts by vm.accounts.collectAsState()
+    val goals by vm.goals.collectAsState()
     val profile = settings.profile ?: Profile.ESTUDIANTE
+    var showIncome by rememberSaveable { mutableStateOf(false) }
+    var planExtra by remember { mutableStateOf<ExtraKind?>(null) }
+    val month = remember(movements) { Calculator.month(movements, LocalDate.now()) }
+
+    // Permiso de notificaciones (Android 13+)
+    val context = LocalContext.current
+    var notifGranted by remember { mutableStateOf(Notifier.hasPermission(context)) }
+    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        vm.markNotifAsked()
+        notifGranted = ok
+        nav.toast(if (ok) "Listo, te avisaremos cada día 🔔" else "Puedes activarlos luego en Ajustes")
+    }
+    fun askNotifications() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !notifGranted) {
+            permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            vm.markNotifAsked()
+            nav.toast("Listo, te avisaremos cada día 🔔")
+        }
+    }
+
+    val enter = rememberEntranceState()
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 120.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
-        item { Header(profile, nav) }
-        item { HeroCard(dash, profile, onScheduleClick = { nav.openSheet(SheetKind.SCHEDULE) }) }
-
-        val showSteps = !settings.firstStepsDismissed && (!settings.balancesSet || !settings.scheduleSet)
-        if (showSteps) {
-            item { FirstStepsCard(settings, profile, nav, onDismiss = vm::dismissFirstSteps) }
+        item { Box(Modifier.entrance(enter, 0)) { Header(settings.userName, profile, nav) } }
+        item {
+            Box(Modifier.entrance(enter, 1)) {
+                HeroCard(dash, profile, onScheduleClick = { nav.openSheet(SheetKind.SCHEDULE) })
+            }
         }
 
-        item { Wallets(dash, onClick = { nav.openSheet(SheetKind.BALANCES) }) }
-        item { QuickTextCard(vm, profile) }
+        val payday = Calculator.pendingSalaryDay(settings, movements)
+        if (payday != null) {
+            item {
+                Box(Modifier.entrance(enter, 2)) {
+                    SalaryCard(
+                        payday = payday,
+                        cents = settings.salaryCents,
+                        onRegister = {
+                            vm.registerSalary(settings.salaryCents)
+                            nav.toast("Sueldo registrado · +${soles(settings.salaryCents)} 🎉")
+                        },
+                        onOther = { nav.quickAdd(QuickAddRequest(MovementType.INGRESO, "Sueldo")) },
+                        onDismiss = { vm.dismissSalary(payday) },
+                    )
+                }
+            }
+        }
 
-        item {
-            Column {
-                SectionTitle("¿En qué gastaste?")
-                Spacer(Modifier.height(12.dp))
-                val weekByCat = dash.week.expenseByCategory.associate { it.category to it.cents }
-                CategoryGrid(
-                    names = Profiles.expenseGrid(profile),
-                    amounts = weekByCat,
-                    onClick = { nav.quickAdd(QuickAddRequest(MovementType.GASTO, it)) },
-                )
+        val notifDone = settings.notifAsked || notifGranted
+        val showSteps = !settings.firstStepsDismissed &&
+            (!settings.balancesSet || !settings.scheduleSet || settings.plan.isEmpty() || !notifDone)
+        if (showSteps) {
+            item {
+                Box(Modifier.entrance(enter, 2)) {
+                    FirstStepsCard(
+                        settings, profile, nav,
+                        notifDone = notifDone,
+                        onNotif = { askNotifications() },
+                        onDismiss = vm::dismissFirstSteps,
+                    )
+                }
+            }
+        }
+
+        val todayPlan = SpendingPlan.today(settings.plan, movements)
+        if (todayPlan.isNotEmpty()) {
+            item {
+                Box(Modifier.entrance(enter, 2)) {
+                    TodayPlanCard(todayPlan, onEdit = { nav.openSheet(SheetKind.PLAN) })
+                }
+            }
+        }
+
+        val today = LocalDate.now()
+        val upcoming = Recurring.dueSoon(recurring, today)
+        val cards = Calculator.cardsDue(accounts, dash.balances, today)
+        if (upcoming.isNotEmpty() || cards.isNotEmpty()) {
+            item {
+                Box(Modifier.entrance(enter, 3)) {
+                    UpcomingPayments(
+                        list = upcoming,
+                        cards = cards,
+                        onPay = { r -> nav.toast(vm.payRecurring(r)) },
+                        onPayCard = { card, debt ->
+                            nav.quickAdd(QuickAddRequest(MovementType.TRANSFERENCIA, toAccountId = card.id, presetCents = debt))
+                        },
+                        onSeeAll = nav.openPayments,
+                    )
+                }
+            }
+        }
+
+        val extra = Extras.pending(settings, movements)
+        if (extra != null) {
+            item {
+                Box(Modifier.entrance(enter, 3)) {
+                    ExtraCard(
+                        kind = extra,
+                        cents = Extras.amount(extra, settings),
+                        onPlan = { planExtra = extra },
+                        onDismiss = { vm.dismissExtra(extra) },
+                    )
+                }
             }
         }
 
         item {
-            Column {
-                SectionTitle("¿Recibiste plata?")
-                Spacer(Modifier.height(12.dp))
-                Row(
-                    Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Profiles.incomeGrid(profile).forEach { name ->
-                        IncomeChip(name, onClick = { nav.quickAdd(QuickAddRequest(MovementType.INGRESO, name)) })
-                    }
-                }
+            Box(Modifier.entrance(enter, 3)) {
+                Wallets(
+                    dash,
+                    onClick = { nav.openSheet(SheetKind.BALANCES) },
+                    onMove = { nav.quickAdd(QuickAddRequest(MovementType.TRANSFERENCIA)) },
+                    onManage = { nav.openSheet(SheetKind.ACCOUNTS) },
+                )
+            }
+        }
+
+        // Gastos e ingresos en un solo bloque, con un botón para alternar (animado)
+        item {
+            Box(Modifier.entrance(enter, 4)) {
+                MoneyFlowSection(
+                    showIncome = showIncome,
+                    onToggle = { showIncome = it },
+                    profile = profile,
+                    month = month,
+                    budgets = settings.budgets,
+                    onExpense = { nav.quickAdd(QuickAddRequest(MovementType.GASTO, it)) },
+                    onIncome = { nav.quickAdd(QuickAddRequest(MovementType.INGRESO, it)) },
+                )
             }
         }
 
@@ -156,25 +298,113 @@ fun HomeScreen(vm: FinanzasViewModel, nav: Nav) {
             }
         }
     }
+
+    planExtra?.let { kind ->
+        ExtraPlanSheet(
+            vm = vm,
+            kind = kind,
+            defaultCents = Extras.amount(kind, settings),
+            goals = goals,
+            onDismiss = { planExtra = null },
+            onDone = { msg -> planExtra = null; nav.toast(msg) },
+        )
+    }
 }
 
+
+/**
+ * Encabezado de Inicio: avatar con tu inicial, saludo según la hora, tu nombre y la fecha.
+ * Tocar el avatar o el engranaje abre Ajustes.
+ */
 @Composable
-private fun Header(profile: Profile, nav: Nav) {
+private fun Header(userName: String, profile: Profile, nav: Nav) {
+    val now = java.time.LocalTime.now()
+    val greeting = when (now.hour) {
+        in 5..11 -> "Buenos días"
+        in 12..18 -> "Buenas tardes"
+        else -> "Buenas noches"
+    }
+    val emoji = when (now.hour) {
+        in 5..11 -> "☀️"
+        in 12..18 -> "👋"
+        else -> "🌙"
+    }
+    val name = userName.trim()
+    val today = LocalDate.now()
+    val dateText = today.format(java.time.format.DateTimeFormatter.ofPattern("EEEE d 'de' MMMM", LocalePe))
+        .replaceFirstChar { it.titlecase(LocalePe) }
+
+    // El saludo entra con un pequeño "pop" en el emoji
+    val wave = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        wave.animateTo(1f, spring(dampingRatio = 0.35f, stiffness = 120f))
+    }
+
     Row(
         Modifier
             .fillMaxWidth()
             .statusBarsPadding()
-            .padding(top = 12.dp),
+            .padding(top = 14.dp, bottom = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1f)) {
-            Text("Hola 👋", style = MaterialTheme.typography.bodyMedium, color = TextoSuave)
-            Text("Tu plata de hoy", style = MaterialTheme.typography.headlineSmall)
-            Spacer(Modifier.height(6.dp))
-            Badge(Profiles.shortName(profile), color = Morado, background = MoradoSuave)
+        // Avatar con inicial (o ícono del perfil si no hay nombre)
+        val interaction = remember { MutableInteractionSource() }
+        Box(
+            Modifier
+                .pressScale(interaction)
+                .size(54.dp)
+                .shadow(8.dp, CircleShape, ambientColor = Morado.copy(alpha = 0.35f), spotColor = Morado.copy(alpha = 0.35f))
+                .clip(CircleShape)
+                .background(MoradoDegradado)
+                .clickable(interactionSource = interaction, indication = LocalIndication.current) { nav.go(Screen.AJUSTES) },
+            contentAlignment = Alignment.Center,
+        ) {
+            if (name.isNotEmpty()) {
+                Text(
+                    name.first().uppercase(),
+                    color = Color.White,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                )
+            } else {
+                Icon(Styles.profile(profile).icon, contentDescription = null, tint = Color.White)
+            }
         }
-        CircleIconButton(Icons.Rounded.Lightbulb, "Próximamente", onClick = { nav.go(Screen.PROXIMAMENTE) }, tint = Morado)
-        Spacer(Modifier.width(10.dp))
+        Spacer(Modifier.width(14.dp))
+
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    if (name.isEmpty()) "$greeting" else "$greeting,",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = TextoSuave,
+                )
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    emoji,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.graphicsLayer {
+                        scaleX = 0.4f + 0.6f * wave.value
+                        scaleY = 0.4f + 0.6f * wave.value
+                        rotationZ = (1f - wave.value) * -30f
+                    },
+                )
+            }
+            Text(
+                name.ifEmpty { "¿Cómo va tu plata?" },
+                style = MaterialTheme.typography.headlineSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                "$dateText · ${Profiles.shortName(profile)}",
+                style = MaterialTheme.typography.labelMedium,
+                color = Morado,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+
         CircleIconButton(Icons.Rounded.Settings, "Ajustes", onClick = { nav.go(Screen.AJUSTES) })
     }
 }
@@ -200,7 +430,7 @@ private fun HeroCard(dash: Dashboard, profile: Profile, onScheduleClick: () -> U
             )
         }
         Spacer(Modifier.height(6.dp))
-        AmountText(
+        AnimatedAmountText(
             if (over) -dash.remainingTodayCents else dash.remainingTodayCents,
             color = if (over) Color(0xFFFF8FA3) else Color.White,
         )
@@ -248,9 +478,13 @@ private fun HeroCard(dash: Dashboard, profile: Profile, onScheduleClick: () -> U
                 )
             }
         }
+        if (dash.creditDebtCents > 0) {
+            Spacer(Modifier.height(8.dp))
+            Text("Ya descontamos ${soles(dash.creditDebtCents)} que debes en tarjetas.", color = white70, style = MaterialTheme.typography.bodySmall)
+        }
         if (dash.fixedPendingCents > 0) {
             Spacer(Modifier.height(8.dp))
-            Text("Ya apartamos ${soles(dash.fixedPendingCents)} para tus pagos fijos.", color = white70, style = MaterialTheme.typography.bodySmall)
+            Text("Ya apartamos ${soles(dash.fixedPendingCents)} para pagos que vencen antes de tu próxima plata.", color = white70, style = MaterialTheme.typography.bodySmall)
         }
         if (dash.fixedExceedsMoney) {
             Spacer(Modifier.height(4.dp))
@@ -261,18 +495,27 @@ private fun HeroCard(dash: Dashboard, profile: Profile, onScheduleClick: () -> U
 
 /** Configuración "de a poquito": en vez de un cuestionario al entrar. */
 @Composable
-private fun FirstStepsCard(settings: SettingsState, profile: Profile, nav: Nav, onDismiss: () -> Unit) {
+private fun FirstStepsCard(
+    settings: SettingsState,
+    profile: Profile,
+    nav: Nav,
+    notifDone: Boolean,
+    onNotif: () -> Unit,
+    onDismiss: () -> Unit,
+) {
     AppCard(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Primeros pasos", style = MaterialTheme.typography.titleMedium)
-                Text("Dos datos y tu cálculo diario será exacto.", style = MaterialTheme.typography.bodySmall)
+                Text("Unos datos y la app se adapta a ti.", style = MaterialTheme.typography.bodySmall)
             }
             IconButton(onClick = onDismiss) { Icon(Icons.Rounded.Close, contentDescription = "Cerrar", tint = TextoSuave) }
         }
         Spacer(Modifier.height(8.dp))
         StepRow("¿Cuánto tienes ahora?", "Efectivo, Yape, Plin, banco", settings.balancesSet) { nav.openSheet(SheetKind.BALANCES) }
         StepRow(Profiles.nextIncomeQuestion(profile), "Para repartir tu plata en los días que faltan", settings.scheduleSet) { nav.openSheet(SheetKind.SCHEDULE) }
+        StepRow("Arma tu plan de gastos", "Cuánto gastas en comida, pasajes, servicios…", settings.plan.isNotEmpty()) { nav.openSheet(SheetKind.PLAN) }
+        StepRow("Activa los recordatorios", "Cada mañana y cada noche, un aviso cortito", notifDone, onNotif)
     }
 }
 
@@ -300,40 +543,161 @@ private fun StepRow(title: String, subtitle: String, done: Boolean, onClick: () 
     }
 }
 
-/** Billeteras: Efectivo, Yape, Plin, Banco. */
+/** Billeteras del usuario (desliza para ver todas) + botón para agregar. */
 @Composable
-private fun Wallets(dash: Dashboard, onClick: () -> Unit) {
+private fun Wallets(dash: Dashboard, onClick: () -> Unit, onMove: () -> Unit, onManage: () -> Unit) {
     Column {
-        Row(verticalAlignment = Alignment.Bottom) {
-            Text("Mis billeteras", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-            Text(soles(dash.totalAvailableCents), style = MaterialTheme.typography.titleMedium)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Mis billeteras", style = MaterialTheme.typography.titleLarge)
+                Text(
+                    if (dash.creditDebtCents > 0) "Tienes ${soles(dash.totalAvailableCents)} · debes ${soles(dash.creditDebtCents)} en tarjetas"
+                    else "Tienes ${soles(dash.totalAvailableCents)}",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            val interaction = remember { MutableInteractionSource() }
+            Row(
+                Modifier
+                    .pressScale(interaction)
+                    .clip(RoundedCornerShape(50))
+                    .background(AzulSuave)
+                    .clickable(interactionSource = interaction, indication = LocalIndication.current, onClick = onMove)
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Rounded.SwapHoriz, contentDescription = null, tint = Azul, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Mover", style = MaterialTheme.typography.labelLarge, color = Azul)
+            }
         }
         Spacer(Modifier.height(12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            AccountIds.ALL.forEach { id ->
-                val look = Styles.account(id)
+        Row(
+            Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            activeAccounts().forEach { a ->
+                val look = Styles.account(a)
+                val bal = dash.balances[a.id] ?: 0L
+                val isCard = a.kind == AccountKind.CREDIT
+                val interaction = remember { MutableInteractionSource() }
                 Column(
                     Modifier
-                        .weight(1f)
+                        .width(96.dp)
+                        .pressScale(interaction)
                         .clip(RoundedCornerShape(20.dp))
                         .background(Brush.verticalGradient(listOf(look.color.copy(alpha = 0.10f), Color.White)))
-                        .clickable(onClick = onClick)
+                        .clickable(interactionSource = interaction, indication = LocalIndication.current, onClick = onClick)
                         .padding(vertical = 12.dp, horizontal = 6.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Box(
-                        Modifier.size(38.dp).clip(CircleShape).background(look.color),
-                        contentAlignment = Alignment.Center,
-                    ) {
+                    Box(Modifier.size(38.dp).clip(CircleShape).background(look.color), contentAlignment = Alignment.Center) {
                         Icon(look.icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
                     }
                     Spacer(Modifier.height(6.dp))
-                    Text(AccountIds.label(id), style = MaterialTheme.typography.labelMedium, color = TextoSuave)
+                    Text(a.name, style = MaterialTheme.typography.labelMedium, color = TextoSuave, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
-                        soles(dash.balances[id] ?: 0L),
+                        if (isCard) (if (bal < 0) "-${soles(-bal)}" else "S/ 0") else soles(bal),
                         style = MaterialTheme.typography.titleSmall,
+                        color = if (isCard && bal < 0) Rojo else Texto,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            // Agregar billetera o tarjeta
+            val interaction = remember { MutableInteractionSource() }
+            Column(
+                Modifier
+                    .width(96.dp)
+                    .pressScale(interaction)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(MoradoSuave)
+                    .clickable(interactionSource = interaction, indication = LocalIndication.current, onClick = onManage)
+                    .padding(vertical = 12.dp, horizontal = 6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Box(Modifier.size(38.dp).clip(CircleShape).background(Morado), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.Add, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+                }
+                Spacer(Modifier.height(6.dp))
+                Text("Agregar", style = MaterialTheme.typography.labelMedium, color = Morado)
+                Text("banco, tarjeta…", style = MaterialTheme.typography.labelSmall, color = TextoSuave, maxLines = 1)
+            }
+        }
+    }
+}
+
+/**
+ * Bloque "¿En qué gastaste? / ¿Recibiste plata?" con un botón para alternar entre los dos.
+ * Al cambiar, el bloque cambia de color y la cuadrícula entra deslizándose.
+ */
+@Composable
+private fun MoneyFlowSection(
+    showIncome: Boolean,
+    onToggle: (Boolean) -> Unit,
+    profile: Profile,
+    month: PeriodSummary,
+    budgets: Map<String, Long>,
+    onExpense: (String) -> Unit,
+    onIncome: (String) -> Unit,
+) {
+    val bg by animateColorAsState(if (showIncome) VerdeSuave else Color.White, tween(350), label = "flowBg")
+    val shape = RoundedCornerShape(26.dp)
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(bg)
+            .border(1.dp, Borde.copy(alpha = 0.7f), shape)
+            .padding(16.dp),
+    ) {
+        // Botón Gastos | Ingresos
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(50))
+                .background(Color(0xFFECEAF4))
+                .padding(4.dp),
+        ) {
+            FlowTab("Gastos", Icons.Rounded.NorthEast, selected = !showIncome, color = Rojo, modifier = Modifier.weight(1f)) { onToggle(false) }
+            FlowTab("Ingresos", Icons.Rounded.SouthWest, selected = showIncome, color = Verde, modifier = Modifier.weight(1f)) { onToggle(true) }
+        }
+        Spacer(Modifier.height(14.dp))
+
+        AnimatedContent(
+            targetState = showIncome,
+            transitionSpec = {
+                val toIncome = targetState
+                (slideInHorizontally(tween(320)) { w -> if (toIncome) w / 2 else -w / 2 } + fadeIn(tween(260)))
+                    .togetherWith(slideOutHorizontally(tween(240)) { w -> if (toIncome) -w / 3 else w / 3 } + fadeOut(tween(160)))
+                    .using(SizeTransform(clip = false))
+            },
+            label = "flow",
+        ) { income ->
+            Column {
+                if (income) {
+                    Text("¿Recibiste plata?", style = MaterialTheme.typography.titleLarge)
+                    Text("Este mes recibiste ${soles(month.incomeCents)}", style = MaterialTheme.typography.bodySmall, color = Verde)
+                    Spacer(Modifier.height(12.dp))
+                    CategoryGrid(
+                        names = Profiles.incomeGrid(profile),
+                        amounts = month.incomeByCategory.associate { it.category to it.cents },
+                        budgets = emptyMap(),
+                        caption = "Toca para registrar un ingreso",
+                        onClick = onIncome,
+                    )
+                } else {
+                    Text("¿En qué gastaste?", style = MaterialTheme.typography.titleLarge)
+                    Text("Este mes gastaste ${soles(month.expenseCents)}", style = MaterialTheme.typography.bodySmall)
+                    Spacer(Modifier.height(12.dp))
+                    CategoryGrid(
+                        names = Profiles.expenseGrid(profile),
+                        amounts = month.expenseByCategory.associate { it.category to it.cents },
+                        budgets = budgets,
+                        caption = if (budgets.isEmpty()) "Toca una categoría para registrar un gasto · Presupuestos en Análisis"
+                        else "Toca una categoría para registrar un gasto",
+                        onClick = onExpense,
                     )
                 }
             }
@@ -341,86 +705,62 @@ private fun Wallets(dash: Dashboard, onClick: () -> Unit) {
     }
 }
 
-/** Registro escribiendo: "menú 12, pasaje 2.50". */
 @Composable
-private fun QuickTextCard(vm: FinanzasViewModel, profile: Profile) {
-    var input by remember { mutableStateOf("") }
-    var error by remember { mutableStateOf<String?>(null) }
-    var pending by remember { mutableStateOf<List<ParsedMovement>>(emptyList()) }
-
-    fun submit() {
-        val parsed = QuickParser.parse(input)
-        if (parsed.isEmpty()) error = "No encontré un monto. Prueba: \"menú 12\"."
-        else { error = null; pending = parsed }
-    }
-
-    AppCard(Modifier.fillMaxWidth()) {
-        Text("Escríbelo rápido", style = MaterialTheme.typography.titleMedium)
-        Spacer(Modifier.height(10.dp))
-        OutlinedTextField(
-            value = input,
-            onValueChange = { input = it; error = null },
-            placeholder = { Text(Profiles.quickHint(profile), color = TextoSuave) },
-            isError = error != null,
-            supportingText = { Text(error ?: "Puedes escribir varios, separados por coma o \"y\".") },
-            shape = RoundedCornerShape(18.dp),
-            colors = fieldColors(),
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-            keyboardActions = KeyboardActions(onSend = { submit() }),
-            trailingIcon = {
-                Box(
-                    Modifier
-                        .padding(end = 6.dp)
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(MoradoDegradado)
-                        .clickable { submit() },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(Icons.Rounded.Send, contentDescription = "Registrar", tint = Color.White, modifier = Modifier.size(18.dp))
-                }
-            },
-            modifier = Modifier.fillMaxWidth(),
-        )
-    }
-
-    if (pending.isNotEmpty()) {
-        ConfirmParsedDialog(
-            items = pending,
-            onChange = { pending = it },
-            onConfirm = { vm.saveParsed(pending); pending = emptyList(); input = "" },
-            onDismiss = { pending = emptyList() },
-        )
+private fun FlowTab(label: String, icon: ImageVector, selected: Boolean, color: Color, modifier: Modifier, onClick: () -> Unit) {
+    val bg by animateColorAsState(if (selected) Color.White else Color.Transparent, tween(250), label = "tabBg")
+    val fg by animateColorAsState(if (selected) color else TextoSuave, tween(250), label = "tabFg")
+    Row(
+        modifier
+            .clip(RoundedCornerShape(50))
+            .background(bg)
+            .clickable(onClick = onClick)
+            .padding(vertical = 10.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(label, style = MaterialTheme.typography.labelLarge, color = fg)
     }
 }
 
-/** Cuadrícula de categorías de colores (estilo del segundo ejemplo). */
+/** Cuadrícula de categorías de colores. Si la categoría tiene presupuesto, muestra una barrita. */
 @Composable
-private fun CategoryGrid(names: List<String>, amounts: Map<String, Long>, onClick: (String) -> Unit) {
+private fun CategoryGrid(
+    names: List<String>,
+    amounts: Map<String, Long>,
+    budgets: Map<String, Long>,
+    caption: String,
+    onClick: (String) -> Unit,
+) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         names.chunked(4).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 row.forEach { name ->
                     val look = Styles.category(name)
+                    val interaction = remember { MutableInteractionSource() }
+                    val spent = amounts[name] ?: 0L
+                    val limit = budgets[name]
                     Column(
                         Modifier
                             .weight(1f)
-                            .height(98.dp)
+                            .pressScale(interaction, pressedScale = 0.9f)
+                            .height(104.dp)
                             .clip(RoundedCornerShape(22.dp))
                             .background(Brush.linearGradient(listOf(look.color.copy(alpha = 0.82f), look.color)))
-                            .clickable { onClick(name) }
+                            .clickable(interactionSource = interaction, indication = LocalIndication.current) { onClick(name) }
                             .padding(10.dp),
                         verticalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Box(
-                            Modifier.size(32.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.25f)),
+                            Modifier.size(30.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.25f)),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Icon(look.icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                            Icon(look.icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(17.dp))
                         }
                         Column {
                             Text(
-                                if (name == Categories.OTROS_GASTOS) "Otros" else name,
+                                if (name == Categories.OTROS_GASTOS || name == Categories.OTROS_INGRESOS) "Otros" else name,
                                 color = Color.White,
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.SemiBold,
@@ -428,118 +768,224 @@ private fun CategoryGrid(names: List<String>, amounts: Map<String, Long>, onClic
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
-                                soles(amounts[name] ?: 0L),
-                                color = Color.White.copy(alpha = 0.85f),
+                                if (limit != null) "${soles(spent)}/${soles(limit).removePrefix("S/ ")}" else soles(spent),
+                                color = Color.White.copy(alpha = 0.9f),
                                 style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1,
                             )
+                            if (limit != null && limit > 0) {
+                                Spacer(Modifier.height(4.dp))
+                                val f = spent.toFloat() / limit
+                                ProgressBar(
+                                    f.coerceAtMost(1f),
+                                    height = 5.dp,
+                                    track = Color.White.copy(alpha = 0.3f),
+                                    brush = SolidColor(if (f >= 1f) Color(0xFFFFD6DA) else if (f >= 0.8f) Color(0xFFFFE8A3) else Color.White),
+                                )
+                            }
                         }
                     }
                 }
                 repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
-        Text("Monto de esta semana en cada categoría", style = MaterialTheme.typography.bodySmall)
+        Text(caption, style = MaterialTheme.typography.bodySmall)
     }
 }
 
+/** "¡Hoy es día de pago!" → registrar el sueldo con un toque. */
 @Composable
-private fun IncomeChip(name: String, onClick: () -> Unit) {
-    val look = Styles.category(name)
-    Row(
-        Modifier
-            .clip(RoundedCornerShape(50))
-            .background(Color.White)
-            .clickable(onClick = onClick)
-            .padding(start = 6.dp, end = 14.dp, top = 6.dp, bottom = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        IconTile(look, size = 32.dp)
-        Spacer(Modifier.width(8.dp))
-        Text(
-            if (name == Categories.OTROS_INGRESOS) "Otro ingreso" else name,
-            style = MaterialTheme.typography.labelLarge,
-        )
-    }
-}
-
-/** Confirmación del registro escrito. Toca cada chip para corregir. */
-@Composable
-private fun ConfirmParsedDialog(
-    items: List<ParsedMovement>,
-    onChange: (List<ParsedMovement>) -> Unit,
-    onConfirm: () -> Unit,
+private fun SalaryCard(
+    payday: LocalDate,
+    cents: Long,
+    onRegister: () -> Unit,
+    onOther: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    fun update(i: Int, f: (ParsedMovement) -> ParsedMovement) {
-        onChange(items.toMutableList().also { it[i] = f(it[i]) })
-    }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = Color.White,
-        shape = RoundedCornerShape(28.dp),
-        title = { Text(if (items.size == 1) "¿Guardo esto?" else "¿Guardo estos ${items.size}?") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                Text("Toca un dato para cambiarlo.", style = MaterialTheme.typography.bodySmall)
-                items.forEachIndexed { i, p ->
-                    val look = Styles.category(p.category)
-                    Column {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            IconTile(look, size = 36.dp)
-                            Spacer(Modifier.width(10.dp))
-                            Text(p.description, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(
-                                (if (p.type == MovementType.INGRESO) "+" else "-") + soles(p.amountCents),
-                                fontWeight = FontWeight.Bold,
-                                color = if (p.type == MovementType.INGRESO) Verde else Texto,
-                            )
-                            IconButton(onClick = { onChange(items.filterIndexed { j, _ -> j != i }) }) {
-                                Icon(Icons.Rounded.Close, contentDescription = "Quitar", tint = TextoSuave)
-                            }
-                        }
-                        Row(
-                            Modifier.horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            MiniChip(if (p.type == MovementType.INGRESO) "Ingreso" else "Gasto") {
-                                update(i) {
-                                    val t = if (it.type == MovementType.INGRESO) MovementType.GASTO else MovementType.INGRESO
-                                    it.copy(type = t, category = Categories.defaultFor(t))
-                                }
-                            }
-                            MiniChip(p.category) {
-                                update(i) {
-                                    val names = Categories.namesFor(it.type)
-                                    it.copy(category = names[(names.indexOf(it.category) + 1) % names.size])
-                                }
-                            }
-                            MiniChip(AccountIds.label(p.accountId)) {
-                                update(i) {
-                                    val ids = AccountIds.ALL
-                                    it.copy(accountId = ids[(ids.indexOf(it.accountId) + 1) % ids.size])
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = onConfirm, enabled = items.isNotEmpty()) { Text("Guardar") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
+    val today = LocalDate.now()
+    val pulse = rememberInfiniteTransition(label = "salaryPulse")
+    val scale by pulse.animateFloat(
+        initialValue = 1f,
+        targetValue = 1.12f,
+        animationSpec = infiniteRepeatable(tween(700), RepeatMode.Reverse),
+        label = "salaryPulseScale",
     )
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(26.dp))
+            .background(Brush.linearGradient(listOf(Color(0xFF1FA463), Color(0xFF17B890))))
+            .padding(18.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier
+                    .graphicsLayer { scaleX = scale; scaleY = scale }
+                    .size(46.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.25f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Rounded.Payments, contentDescription = null, tint = Color.White)
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    if (payday == today) "¡Hoy es día de pago! 💸" else "Tu pago del ${payday.corto().lowercase()}",
+                    color = Color.White,
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                Text(
+                    "¿Registro tu sueldo de ${soles(cents)} en Banco?",
+                    color = Color.White.copy(alpha = 0.85f),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            val interaction = remember { MutableInteractionSource() }
+            Text(
+                "Sí, registrar",
+                color = Color(0xFF137A48),
+                style = MaterialTheme.typography.labelLarge,
+                modifier = Modifier
+                    .pressScale(interaction)
+                    .clip(RoundedCornerShape(50))
+                    .background(Color.White)
+                    .clickable(interactionSource = interaction, indication = LocalIndication.current, onClick = onRegister)
+                    .padding(horizontal = 18.dp, vertical = 10.dp),
+            )
+            Spacer(Modifier.width(6.dp))
+            TextButton(onClick = onOther) { Text("Otro monto", color = Color.White) }
+            Spacer(Modifier.weight(1f))
+            TextButton(onClick = onDismiss) { Text("Ahora no", color = Color.White.copy(alpha = 0.75f)) }
+        }
+    }
 }
 
+/** "Pagos que vienen": pagos fijos vencidos, de hoy o de los próximos 3 días, con botón Pagar. */
 @Composable
-private fun MiniChip(text: String, onClick: () -> Unit) {
-    Text(
-        text,
-        style = MaterialTheme.typography.labelMedium,
-        color = Morado,
-        modifier = Modifier
-            .clip(RoundedCornerShape(50))
-            .background(MoradoSuave)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
-    )
+private fun UpcomingPayments(
+    list: List<RecurringPayment>,
+    cards: List<Triple<Account, Long, LocalDate>>,
+    onPay: (RecurringPayment) -> Unit,
+    onPayCard: (Account, Long) -> Unit,
+    onSeeAll: () -> Unit,
+) {
+    val today = LocalDate.now()
+    AppCard(Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Pagos que vienen", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            TextButton(onClick = onSeeAll) { Text("Ver todos") }
+        }
+        // Tarjetas de crédito con deuda por vencer
+        cards.forEach { (card, debt, due) ->
+            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconTile(Styles.account(card), size = 42.dp)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Pagar ${card.name}", style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    val d = java.time.temporal.ChronoUnit.DAYS.between(today, due)
+                    Text(
+                        when (d) { 0L -> "Vence hoy"; 1L -> "Vence mañana"; else -> "Vence en $d días" },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (d == 0L) Rojo else TextoSuave,
+                    )
+                }
+                Text(soles(debt), style = MaterialTheme.typography.titleSmall)
+                Spacer(Modifier.width(10.dp))
+                val interaction = remember { MutableInteractionSource() }
+                Text(
+                    "Pagar",
+                    color = Color.White,
+                    style = MaterialTheme.typography.labelLarge,
+                    modifier = Modifier
+                        .pressScale(interaction)
+                        .clip(RoundedCornerShape(50))
+                        .background(MoradoDegradado)
+                        .clickable(interactionSource = interaction, indication = LocalIndication.current) { onPayCard(card, debt) }
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                )
+            }
+        }
+        list.take(4).forEach { r ->
+            val status = Recurring.status(r, today)
+            val due = Recurring.nextDue(r, today)
+            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconTile(Styles.category(r.category), size = 42.dp)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(r.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        dueText(status, due, today),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (status == DueStatus.VENCIDO) Rojo else TextoSuave,
+                    )
+                }
+                Text(soles(r.amountCents), style = MaterialTheme.typography.titleSmall)
+                Spacer(Modifier.width(10.dp))
+                val interaction = remember { MutableInteractionSource() }
+                Text(
+                    "Pagar",
+                    color = Color.White,
+                    style = MaterialTheme.typography.labelLarge,
+                    modifier = Modifier
+                        .pressScale(interaction)
+                        .clip(RoundedCornerShape(50))
+                        .background(MoradoDegradado)
+                        .clickable(interactionSource = interaction, indication = LocalIndication.current) { onPay(r) }
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                )
+            }
+        }
+    }
+}
+
+fun dueText(status: DueStatus, due: LocalDate, today: LocalDate): String = when (status) {
+    DueStatus.VENCIDO -> "Venció el ${due.corto().lowercase()}"
+    DueStatus.HOY -> "Vence hoy"
+    DueStatus.PRONTO -> {
+        val d = java.time.temporal.ChronoUnit.DAYS.between(today, due)
+        if (d == 1L) "Vence mañana" else "Vence en $d días"
+    }
+    DueStatus.PAGADO -> "Pagado este mes ✓"
+    DueStatus.MAS_ADELANTE -> "Vence el ${due.corto().lowercase()}"
+}
+
+/** "Tu plan de hoy": lo que planeaste gastar hoy por categoría vs lo que llevas. */
+@Composable
+private fun TodayPlanCard(lines: List<TodayPlanLine>, onEdit: () -> Unit) {
+    AppCard(Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Tu plan de hoy", style = MaterialTheme.typography.titleMedium)
+                val planned = lines.sumOf { it.plannedCents }
+                val spent = lines.sumOf { it.spentCents }
+                Text("${soles(spent)} de ${soles(planned)}", style = MaterialTheme.typography.bodySmall)
+            }
+            TextButton(onClick = onEdit) { Text("Editar") }
+        }
+        lines.forEach { l ->
+            val look = Styles.category(l.category)
+            val f = if (l.plannedCents > 0) l.spentCents.toFloat() / l.plannedCents else 0f
+            val color = when {
+                f > 1f -> Rojo
+                f >= 0.8f -> Color(0xFFE09A00)
+                else -> look.color
+            }
+            Row(Modifier.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconTile(look, size = 36.dp)
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Row {
+                        Text(l.category, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                        Text("${soles(l.spentCents)} / ${soles(l.plannedCents)}", style = MaterialTheme.typography.labelMedium, color = if (f > 1f) Rojo else TextoSuave)
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    ProgressBar(f.coerceAtMost(1f), height = 7.dp, brush = SolidColor(color))
+                }
+            }
+        }
+    }
 }

@@ -1,5 +1,29 @@
 package pe.platadiaria.ui.screens
 
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.EditNote
+import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import pe.platadiaria.domain.SpendingPlan
+import pe.platadiaria.notify.Notifier
+import pe.platadiaria.ui.theme.RojoSuave
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import pe.platadiaria.domain.Money
+import pe.platadiaria.ui.MoneyField
+import pe.platadiaria.ui.fieldColors
+import pe.platadiaria.ui.theme.TextoSuave
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -14,6 +38,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
+import androidx.compose.material.icons.rounded.CreditCard
+import androidx.compose.material3.Switch
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -35,6 +61,7 @@ import pe.platadiaria.ui.IconTile
 import pe.platadiaria.ui.Look
 import pe.platadiaria.ui.Nav
 import pe.platadiaria.ui.PrimaryButton
+import pe.platadiaria.ui.Screen
 import pe.platadiaria.ui.SheetKind
 import pe.platadiaria.ui.soles
 import pe.platadiaria.ui.theme.Morado
@@ -47,6 +74,30 @@ fun SettingsScreen(vm: FinanzasViewModel, nav: Nav) {
     var type by remember(settings.scheduleType) { mutableStateOf(settings.scheduleType) }
     var value by remember(settings.scheduleValue) { mutableStateOf(settings.scheduleValue) }
     val changed = type != settings.scheduleType || value != settings.scheduleValue
+    var name by remember(settings.userName) { mutableStateOf(settings.userName) }
+    var nMorning by remember(settings.notifMorning) { mutableStateOf(settings.notifMorning) }
+    var nMorningH by remember(settings.morningHour) { mutableIntStateOf(settings.morningHour) }
+    var nNight by remember(settings.notifNight) { mutableStateOf(settings.notifNight) }
+    var nNightH by remember(settings.nightHour) { mutableIntStateOf(settings.nightHour) }
+    var nPay by remember(settings.notifPayments) { mutableStateOf(settings.notifPayments) }
+    val context = LocalContext.current
+    var notifGranted by remember { mutableStateOf(Notifier.hasPermission(context)) }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        vm.markNotifAsked()
+        notifGranted = ok
+        if (!ok) nav.toast("Actívalas en Ajustes de Android → Apps → Plata Diaria → Notificaciones")
+    }
+    fun askPermission() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        else nav.toast("Actívalas en Ajustes de Android → Apps → Plata Diaria → Notificaciones")
+    }
+    var gratiOn by remember(settings.gratiEnabled) { mutableStateOf(settings.gratiEnabled) }
+    var ctsOn by remember(settings.ctsEnabled) { mutableStateOf(settings.ctsEnabled) }
+    var grati by remember(settings.gratiCents) { mutableStateOf(if (settings.gratiCents > 0) Money.toInput(settings.gratiCents) else "") }
+    var cts by remember(settings.ctsCents) { mutableStateOf(if (settings.ctsCents > 0) Money.toInput(settings.ctsCents) else "") }
+    var salary by remember(settings.salaryCents) {
+        mutableStateOf(if (settings.salaryCents > 0) Money.toInput(settings.salaryCents) else "")
+    }
 
     Column(
         Modifier
@@ -60,6 +111,29 @@ fun SettingsScreen(vm: FinanzasViewModel, nav: Nav) {
             CircleIconButton(Icons.Rounded.ArrowBack, "Volver", onClick = nav.back)
             Spacer(Modifier.width(14.dp))
             Text("Ajustes", style = MaterialTheme.typography.titleLarge)
+        }
+
+        // Tu nombre
+        AppCard(Modifier.fillMaxWidth()) {
+            Text("Tu nombre", style = MaterialTheme.typography.titleMedium)
+            Text("Así te saludamos en Inicio.", style = MaterialTheme.typography.bodySmall)
+            Spacer(Modifier.height(10.dp))
+            OutlinedTextField(
+                value = name,
+                onValueChange = { if (it.length <= 24) name = it },
+                placeholder = { Text("Tu nombre", color = TextoSuave) },
+                singleLine = true,
+                shape = RoundedCornerShape(16.dp),
+                colors = fieldColors(),
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            AnimatedVisibility(visible = name.trim() != settings.userName) {
+                Column {
+                    Spacer(Modifier.height(10.dp))
+                    PrimaryButton("Guardar nombre", onClick = { vm.setName(name); nav.toast("¡Listo, ${name.trim().ifBlank { "amigo" }}!") })
+                }
+            }
         }
 
         Text("¿Cómo recibes tu dinero?", style = MaterialTheme.typography.titleMedium)
@@ -79,14 +153,36 @@ fun SettingsScreen(vm: FinanzasViewModel, nav: Nav) {
             }
         }
 
-        AppCard(Modifier.fillMaxWidth(), onClick = { nav.openSheet(SheetKind.BALANCES) }) {
+        // Sueldo (solo perfil sueldo fijo)
+        AnimatedVisibility(visible = profile == Profile.SUELDO) {
+            AppCard(Modifier.fillMaxWidth()) {
+                Text("Tu sueldo", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "El día de pago te propondremos registrarlo con un toque.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Spacer(Modifier.height(10.dp))
+                MoneyField(value = salary, onValueChange = { salary = it }, label = "¿Cuánto recibes en cada pago?")
+                val salaryCents = Money.parseCents(salary) ?: 0L
+                AnimatedVisibility(visible = salaryCents != settings.salaryCents) {
+                    Column {
+                        Spacer(Modifier.height(10.dp))
+                        PrimaryButton("Guardar sueldo", onClick = { vm.setSalary(salaryCents); nav.toast("Sueldo guardado") })
+                    }
+                }
+            }
+        }
+
+        // Mi plan de gastos
+        AppCard(Modifier.fillMaxWidth(), onClick = { nav.openSheet(SheetKind.PLAN) }) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconTile(Look(Icons.Rounded.AccountBalanceWallet, Morado), size = 44.dp)
+                IconTile(Look(Icons.Rounded.EditNote, Morado), size = 44.dp)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("Saldos y pagos fijos", style = MaterialTheme.typography.titleSmall)
+                    Text("Mi plan de gastos", style = MaterialTheme.typography.titleSmall)
                     Text(
-                        "Tienes ${soles(dash.totalAvailableCents)} · fijos ${soles(settings.fixedPendingCents)}",
+                        if (settings.plan.isEmpty()) "Cuánto gastas en comida, pasajes, servicios, viajes…"
+                        else "${settings.plan.size} categorías · ${soles(SpendingPlan.monthlyTotal(settings.plan))} al mes",
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
@@ -94,9 +190,146 @@ fun SettingsScreen(vm: FinanzasViewModel, nav: Nav) {
             }
         }
 
+        // Notificaciones
+        AppCard(Modifier.fillMaxWidth()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconTile(Look(Icons.Rounded.Notifications, Morado), size = 44.dp)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Notificaciones", style = MaterialTheme.typography.titleSmall)
+                    Text("La hora es aproximada (Android puede moverla unos minutos).", style = MaterialTheme.typography.bodySmall)
+                }
+            }
+            if (!notifGranted) {
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(RojoSuave).padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Las notificaciones están desactivadas en tu celular.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { askPermission() }) { Text("Permitir") }
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            NotifRow("Mañana: cuánto puedes gastar hoy", nMorning, { nMorning = it }, hour = nMorningH, onHour = { nMorningH = it.coerceIn(5, 12) })
+            NotifRow("Noche: cómo te fue / recordatorio", nNight, { nNight = it }, hour = nNightH, onHour = { nNightH = it.coerceIn(17, 23) })
+            NotifRow("Pagos, tarjetas, gratificación y CTS", nPay, { nPay = it }, hour = null, onHour = {})
+            val changedN = nMorning != settings.notifMorning || nNight != settings.notifNight || nPay != settings.notifPayments ||
+                nMorningH != settings.morningHour || nNightH != settings.nightHour
+            AnimatedVisibility(visible = changedN) {
+                Column {
+                    Spacer(Modifier.height(8.dp))
+                    PrimaryButton("Guardar avisos", onClick = {
+                        vm.setNotifications(nMorning, nMorningH, nNight, nNightH, nPay)
+                        nav.toast("Avisos actualizados 🔔")
+                    })
+                }
+            }
+            TextButton(onClick = {
+                if (!notifGranted) askPermission() else { vm.testNotifications(); nav.toast("En unos segundos te llegan 2 avisos de prueba") }
+            }) { Text("Probar ahora") }
+        }
+
+        // Gratificación y CTS (solo sueldo fijo)
+        AnimatedVisibility(visible = profile == Profile.SUELDO) {
+            AppCard(Modifier.fillMaxWidth()) {
+                Text("Gratificación y CTS", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "En su mes te avisamos para registrarla con un toque y repartirla (fondo de emergencia, metas, para ti).",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Spacer(Modifier.height(8.dp))
+                ExtraToggle("Gratificación (julio y diciembre)", gratiOn, { gratiOn = it }, grati, { grati = it })
+                ExtraToggle("CTS (mayo y noviembre)", ctsOn, { ctsOn = it }, cts, { cts = it })
+                val changedExtras = gratiOn != settings.gratiEnabled || ctsOn != settings.ctsEnabled ||
+                    (Money.parseCents(grati) ?: 0L) != settings.gratiCents || (Money.parseCents(cts) ?: 0L) != settings.ctsCents
+                AnimatedVisibility(visible = changedExtras) {
+                    Column {
+                        Spacer(Modifier.height(10.dp))
+                        PrimaryButton("Guardar", onClick = {
+                            vm.setExtras(gratiOn, Money.parseCents(grati) ?: 0L, ctsOn, Money.parseCents(cts) ?: 0L)
+                            nav.toast("Listo, te avisaremos en su mes")
+                        })
+                    }
+                }
+            }
+        }
+
+        AppCard(Modifier.fillMaxWidth(), onClick = { nav.openSheet(SheetKind.ACCOUNTS) }) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconTile(Look(Icons.Rounded.CreditCard, Morado), size = 44.dp)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Mis billeteras y tarjetas", style = MaterialTheme.typography.titleSmall)
+                    Text("Agrega bancos, billeteras digitales o tarjetas de crédito", style = MaterialTheme.typography.bodySmall)
+                }
+                Text("›", style = MaterialTheme.typography.titleLarge, color = Morado)
+            }
+        }
+
+        AppCard(Modifier.fillMaxWidth(), onClick = { nav.openSheet(SheetKind.BALANCES) }) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconTile(Look(Icons.Rounded.AccountBalanceWallet, Morado), size = 44.dp)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Saldos y otros pagos", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        "Tienes ${soles(dash.totalAvailableCents)} · otros pagos ${soles(settings.fixedPendingCents)}",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                Text("›", style = MaterialTheme.typography.titleLarge, color = Morado)
+            }
+        }
+
+        AppCard(Modifier.fillMaxWidth(), onClick = { nav.go(Screen.PROXIMAMENTE) }) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconTile(Look(Icons.Rounded.AutoAwesome, Morado), size = 44.dp)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Próximamente e ideas", style = MaterialTheme.typography.titleSmall)
+                    Text("Lo que viene en la app y tus ideas anotadas", style = MaterialTheme.typography.bodySmall)
+                }
+                Text("›", style = MaterialTheme.typography.titleLarge, color = Morado)
+            }
+        }
+
         Text(
-            "Plata Diaria 0.2 beta · tus datos se guardan solo en este celular.",
+            "Plata Diaria 0.8 beta · tus datos se guardan solo en este celular.",
             style = MaterialTheme.typography.bodySmall,
         )
+    }
+}
+
+@Composable
+private fun ExtraToggle(label: String, on: Boolean, onToggle: (Boolean) -> Unit, amount: String, onAmount: (String) -> Unit) {
+    Column {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(label, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+            Switch(checked = on, onCheckedChange = onToggle)
+        }
+        AnimatedVisibility(visible = on) {
+            MoneyField(value = amount, onValueChange = onAmount, label = "¿Cuánto te depositan aprox.?")
+        }
+    }
+}
+
+@Composable
+private fun NotifRow(label: String, on: Boolean, onToggle: (Boolean) -> Unit, hour: Int?, onHour: (Int) -> Unit) {
+    Column(Modifier.padding(vertical = 4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+            Switch(checked = on, onCheckedChange = onToggle)
+        }
+        if (hour != null) {
+            AnimatedVisibility(visible = on) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Hora", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { onHour(hour - 1) }) { Text("−") }
+                    Text(String.format(java.util.Locale.US, "%02d:00", hour), style = MaterialTheme.typography.titleMedium)
+                    TextButton(onClick = { onHour(hour + 1) }) { Text("+") }
+                }
+            }
+        }
     }
 }

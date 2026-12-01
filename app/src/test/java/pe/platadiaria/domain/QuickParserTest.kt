@@ -4,8 +4,11 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 import pe.platadiaria.data.Account
 import pe.platadiaria.data.AccountIds
+import pe.platadiaria.data.AccountKind
 import pe.platadiaria.data.Movement
 import pe.platadiaria.data.MovementType
+import pe.platadiaria.data.Profile
+import pe.platadiaria.data.RecurringPayment
 import pe.platadiaria.data.Goal
 import pe.platadiaria.data.ScheduleType
 import pe.platadiaria.data.SettingsState
@@ -138,6 +141,197 @@ class QuickParserTest {
         assertEquals(37500L, Calculator.weeklyNeeded(p, LocalDate.of(2026, 11, 28)))
         // el saldo de Yape baja 600 y sube 100
         assertEquals(-50000L, Calculator.balances(emptyList(), ms)[AccountIds.YAPE])
+    }
+
+    @Test
+    fun diaDePago() {
+        val sab = LocalDate.of(2026, 11, 28)
+        assertEquals(LocalDate.of(2026, 11, 15), Calculator.lastIncome(ScheduleType.BIWEEKLY, 0, sab))
+        assertEquals(LocalDate.of(2026, 11, 30), Calculator.lastIncome(ScheduleType.BIWEEKLY, 0, LocalDate.of(2026, 11, 30)))
+        assertEquals(LocalDate.of(2026, 10, 31), Calculator.lastIncome(ScheduleType.BIWEEKLY, 0, LocalDate.of(2026, 11, 3)))
+        assertEquals(LocalDate.of(2026, 11, 27), Calculator.lastIncome(ScheduleType.WEEKLY, 5, sab))
+        assertEquals(LocalDate.of(2026, 10, 30), Calculator.lastIncome(ScheduleType.MONTHLY, 30, sab))
+
+        val zone = ZoneOffset.UTC
+        val base = SettingsState(profile = Profile.SUELDO, scheduleType = ScheduleType.BIWEEKLY, salaryCents = 125000)
+        val lun = LocalDate.of(2026, 11, 30)
+        // Día de pago, sin registrar → proponer
+        assertEquals(lun, Calculator.pendingSalaryDay(base, emptyList(), lun, zone))
+        // Ya registró el sueldo ese día → no proponer
+        val ms = listOf(Movement(type = MovementType.INGRESO, amountCents = 125000, category = "Sueldo", description = "Sueldo", accountId = AccountIds.BANCO, timestamp = lun.atStartOfDay(zone).toInstant().toEpochMilli() + 1000))
+        assertEquals(null, Calculator.pendingSalaryDay(base, ms, lun, zone))
+        // Dijo "ahora no" → no proponer
+        assertEquals(null, Calculator.pendingSalaryDay(base.copy(salaryDismissedEpochDay = lun.toEpochDay()), emptyList(), lun, zone))
+        // Más de 5 días después del pago → no proponer
+        assertEquals(null, Calculator.pendingSalaryDay(base, emptyList(), LocalDate.of(2026, 11, 25), zone))
+        // Estudiante → nunca
+        assertEquals(null, Calculator.pendingSalaryDay(base.copy(profile = Profile.ESTUDIANTE), emptyList(), lun, zone))
+    }
+
+    @Test
+    fun transferencias() {
+        val accounts = listOf(Account(AccountIds.BANCO, 50000), Account(AccountIds.EFECTIVO, 1000))
+        val t = Movement(type = MovementType.TRANSFERENCIA, amountCents = 20000, category = Categories.TRANSFERENCIA, description = "", accountId = AccountIds.BANCO, timestamp = 1, toAccountId = AccountIds.EFECTIVO)
+        val b = Calculator.balances(accounts, listOf(t))
+        assertEquals(30000L, b[AccountIds.BANCO])
+        assertEquals(21000L, b[AccountIds.EFECTIVO])
+        // el total no cambia y no cuenta como gasto
+        assertEquals(51000L, b.values.sum())
+        val w = Calculator.week(listOf(t.copy(timestamp = LocalDate.of(2026, 11, 28).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli())), LocalDate.of(2026, 11, 28), ZoneOffset.UTC)
+        assertEquals(0L, w.expenseCents)
+        assertEquals(0L, w.incomeCents)
+    }
+
+    @Test
+    fun pagosFijos() {
+        val today = LocalDate.of(2026, 11, 28)
+        val alquiler = RecurringPayment(id = 1, name = "Alquiler", category = "Alquiler", amountCents = 60000, dayOfMonth = 1, accountId = AccountIds.BANCO, lastPaidMonth = 202611, createdAt = 0)
+        val netflix = RecurringPayment(id = 2, name = "Netflix", category = "Entretenimiento", amountCents = 2990, dayOfMonth = 30, accountId = AccountIds.BANCO, lastPaidMonth = 202610, createdAt = 0)
+        val celular = RecurringPayment(id = 3, name = "Cuota celular", category = "Personal", amountCents = 15000, dayOfMonth = 31, accountId = AccountIds.YAPE, remainingInstallments = 1, lastPaidMonth = 202610, createdAt = 0)
+
+        assertEquals(LocalDate.of(2026, 12, 1), Recurring.nextDue(alquiler, today))
+        assertEquals(LocalDate.of(2026, 11, 30), Recurring.nextDue(netflix, today))
+        assertEquals(LocalDate.of(2026, 11, 30), Recurring.nextDue(celular, today)) // 31 → último día de noviembre
+        assertEquals(DueStatus.PAGADO, Recurring.status(alquiler, today))
+        assertEquals(DueStatus.PRONTO, Recurring.status(netflix, today))
+
+        // Antes del 5/12: alquiler (1/12) + netflix (30/11) + celular (30/11)
+        assertEquals(60000L + 2990L + 15000L, Recurring.pendingBefore(listOf(alquiler, netflix, celular), LocalDate.of(2026, 12, 5), today))
+        // Antes del 30/11 (exclusivo): nada
+        assertEquals(0L, Recurring.pendingBefore(listOf(alquiler, netflix, celular), LocalDate.of(2026, 11, 30), today))
+
+        // Pagar la última cuota la termina
+        val pagado = Recurring.afterPayment(celular, today)
+        assertEquals(202611, pagado.lastPaidMonth)
+        assertEquals(0, pagado.remainingInstallments)
+        assertEquals(false, pagado.active)
+        // Netflix sigue activo y su próximo vence en diciembre
+        val n2 = Recurring.afterPayment(netflix, today)
+        assertEquals(true, n2.active)
+        assertEquals(LocalDate.of(2026, 12, 30), Recurring.nextDue(n2, today))
+    }
+
+    @Test
+    fun pagarUnFijoNoEsPasarse() {
+        val today = LocalDate.of(2026, 11, 28)
+        val zone = ZoneOffset.UTC
+        val accounts = listOf(Account(AccountIds.BANCO, 100000))
+        val settings = SettingsState(scheduleType = ScheduleType.DATE, scheduleValue = today.plusDays(4).toEpochDay())
+        val luz = RecurringPayment(id = 9, name = "Luz", category = "Servicios", amountCents = 20000, dayOfMonth = 28, accountId = AccountIds.BANCO, lastPaidMonth = 202610, createdAt = 0)
+        val antes = Calculator.dashboard(accounts, emptyList(), settings, today, zone, listOf(luz))
+        // (1000 − 200) / 4 = 200 por día
+        assertEquals(20000L, antes.todayLimitCents)
+        assertEquals(20000L, antes.fixedPendingCents)
+        // Paga la luz hoy
+        val pago = Movement(type = MovementType.GASTO, amountCents = 20000, category = "Servicios", description = "Luz", accountId = AccountIds.BANCO, timestamp = today.atStartOfDay(zone).toInstant().toEpochMilli() + 5000, recurringId = 9)
+        val despues = Calculator.dashboard(accounts, listOf(pago), settings, today, zone, listOf(Recurring.afterPayment(luz, today)))
+        assertEquals(20000L, despues.todayLimitCents)
+        assertEquals(20000L, despues.remainingTodayCents) // no "te pasaste"
+        assertEquals(0L, despues.fixedPendingCents)
+    }
+
+    @Test
+    fun tarjetaDeCredito() {
+        val today = LocalDate.of(2026, 11, 28)
+        val zone = ZoneOffset.UTC
+        val card = Account("CARD1", -30000, "Tarjeta BCP", AccountKind.CREDIT, "bcp", 5, creditLimitCents = 200000, payDay = 2)
+        val accounts = listOf(Account(AccountIds.BANCO, 100000), card)
+        // Compra con tarjeta hoy: la deuda sube y cuenta como gasto del día
+        val compra = Movement(type = MovementType.GASTO, amountCents = 5000, category = "Comida", description = "Cena", accountId = "CARD1", timestamp = today.atStartOfDay(zone).toInstant().toEpochMilli() + 1000)
+        val settings = SettingsState(scheduleType = ScheduleType.DATE, scheduleValue = today.plusDays(2).toEpochDay())
+        val d = Calculator.dashboard(accounts, listOf(compra), settings, today, zone)
+        assertEquals(35000L, d.creditDebtCents)
+        assertEquals(100000L - 35000L, d.totalAvailableCents)
+        // (650 + 50 gastado hoy) / 2 días = 350; gastó 50 → quedan 300
+        assertEquals(35000L, d.todayLimitCents)
+        assertEquals(30000L, d.remainingTodayCents)
+        // Pagar la tarjeta desde el banco no cambia el total
+        val pago = Movement(type = MovementType.TRANSFERENCIA, amountCents = 35000, category = Categories.TRANSFERENCIA, description = "", accountId = AccountIds.BANCO, timestamp = 5, toAccountId = "CARD1")
+        val b = Calculator.balances(accounts, listOf(compra, pago))
+        assertEquals(0L, b["CARD1"])
+        assertEquals(65000L, b.values.sum())
+        // Vence el 2 de diciembre (en 4 días) con deuda → aparece en "por pagar"
+        val due = Calculator.cardsDue(accounts, Calculator.balances(accounts, listOf(compra)), today)
+        assertEquals(1, due.size)
+        assertEquals(35000L, due[0].second)
+        assertEquals(LocalDate.of(2026, 12, 2), due[0].third)
+    }
+
+    @Test
+    fun presupuestos() {
+        val budgets = mapOf("Comida" to 40000L, "Transporte" to 10000L)
+        assertEquals(null, Calculator.budgetAlert(budgets, "Comida", 20000, 5000))
+        assertEquals(true, Calculator.budgetAlert(budgets, "Comida", 30000, 3000)!!.startsWith("Ojo: ya usaste 82%"))
+        assertEquals(true, Calculator.budgetAlert(budgets, "Comida", 38000, 5000)!!.startsWith("Te pasaste"))
+        assertEquals(null, Calculator.budgetAlert(budgets, "Salud", 0, 99999))
+        val month = Calculator.month(
+            listOf(Movement(type = MovementType.GASTO, amountCents = 12000, category = "Transporte", description = "", accountId = AccountIds.EFECTIVO, timestamp = LocalDate.of(2026, 11, 3).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli())),
+            LocalDate.of(2026, 11, 28), LocalDate.of(2026, 11, 28), ZoneOffset.UTC,
+        )
+        val lines = Calculator.budgetLines(budgets, month)
+        assertEquals("Transporte", lines[0].category)
+        assertEquals(true, lines[0].over)
+        assertEquals(120, lines[0].percent)
+    }
+
+    @Test
+    fun gratificacionYCts() {
+        val zone = ZoneOffset.UTC
+        val s = SettingsState(profile = Profile.SUELDO, gratiEnabled = true, gratiCents = 250000, ctsEnabled = true, ctsCents = 125000)
+        assertEquals(ExtraKind.GRATIFICACION, Extras.pending(s, emptyList(), LocalDate.of(2026, 12, 10), zone))
+        assertEquals(ExtraKind.CTS, Extras.pending(s, emptyList(), LocalDate.of(2026, 11, 28), zone))
+        assertEquals(null, Extras.pending(s, emptyList(), LocalDate.of(2026, 10, 10), zone))
+        assertEquals("Gratificación de diciembre", Extras.label(ExtraKind.GRATIFICACION, LocalDate.of(2026, 12, 10)))
+        // Ya registrada → no avisa
+        val reg = Movement(type = MovementType.INGRESO, amountCents = 250000, category = "Bonos", description = "Gratificación de diciembre", accountId = AccountIds.BANCO, timestamp = LocalDate.of(2026, 12, 12).atStartOfDay(zone).toInstant().toEpochMilli())
+        assertEquals(null, Extras.pending(s, listOf(reg), LocalDate.of(2026, 12, 20), zone))
+        // Descartada → no avisa
+        assertEquals(null, Extras.pending(s.copy(extrasDone = setOf("GRATIFICACION-202612")), emptyList(), LocalDate.of(2026, 12, 20), zone))
+        // Reparto sugerido
+        val split = Extras.suggestedSplit(250000, emergencyComplete = false, hasGoal = true)
+        assertEquals(100000L, split.emergencyCents)
+        assertEquals(75000L, split.goalCents)
+        assertEquals(75000L, split.freeCents)
+        // Fondo de emergencia: 3 meses de S/ 1,234.56 → S/ 3,800
+        assertEquals(380000L, Calculator.emergencyTarget(123456, 3))
+        assertEquals(250000L, Calculator.monthlySalary(SettingsState(scheduleType = ScheduleType.BIWEEKLY, salaryCents = 125000)))
+    }
+
+    @Test
+    fun planDeGastos() {
+        val plan = listOf(
+            PlanItem("Comida", 1500, PlanFreq.DIA, 7),
+            PlanItem("Transporte", 500, PlanFreq.DIA, 5),
+            PlanItem("Delivery", 3000, PlanFreq.SEMANA),
+            PlanItem("Servicios", 12000, PlanFreq.MES),
+        )
+        // 15×7×4.33 = 455.00 · 5×5×4.33 = 108.33 · 30×4.33 = 130.00 · 120
+        assertEquals(45500L, SpendingPlan.monthly(plan[0]))
+        assertEquals(10833L, SpendingPlan.monthly(plan[1]))
+        assertEquals(13000L, SpendingPlan.monthly(plan[2]))
+        assertEquals(12000L, SpendingPlan.monthly(plan[3]))
+        assertEquals(81333L, SpendingPlan.monthlyTotal(plan))
+
+        // Sábado: pasajes (5 días) no aplica; comida sí
+        val zone = ZoneOffset.UTC
+        val sab = LocalDate.of(2026, 11, 28)
+        val menu = Movement(type = MovementType.GASTO, amountCents = 1200, category = "Comida", description = "Menú", accountId = AccountIds.EFECTIVO, timestamp = sab.atStartOfDay(zone).toInstant().toEpochMilli() + 1000)
+        val hoy = SpendingPlan.today(plan, listOf(menu), sab, zone)
+        assertEquals(1, hoy.size)
+        assertEquals(1500L, hoy[0].plannedCents)
+        assertEquals(1200L, hoy[0].spentCents)
+        assertEquals(2, SpendingPlan.today(plan, emptyList(), LocalDate.of(2026, 11, 30), zone).size) // lunes
+
+        // Presupuesto sugerido redondeado a S/ 10
+        val b = SpendingPlan.toBudgets(plan)
+        assertEquals(46000L, b["Comida"])
+        assertEquals(11000L, b["Transporte"])
+
+        // Guardar y leer
+        assertEquals(plan, SpendingPlan.decode(SpendingPlan.encode(plan)))
+        // "Viajes" se reconoce antes que Transporte
+        assertEquals("Viajes", QuickParser.parse("pasaje de avión 350 viaje a Cusco")[0].category)
+        assertEquals("Transporte", QuickParser.parse("pasaje 2.50")[0].category)
     }
 
     @Test

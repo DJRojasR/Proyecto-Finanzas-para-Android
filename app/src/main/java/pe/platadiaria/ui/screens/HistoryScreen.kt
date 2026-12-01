@@ -44,6 +44,7 @@ import pe.platadiaria.data.AccountIds
 import pe.platadiaria.data.Movement
 import pe.platadiaria.data.MovementType
 import pe.platadiaria.ui.AppCard
+import pe.platadiaria.ui.accountName
 import pe.platadiaria.ui.CircleIconButton
 import pe.platadiaria.ui.FinanzasViewModel
 import pe.platadiaria.ui.IconTile
@@ -54,6 +55,7 @@ import pe.platadiaria.ui.Styles
 import pe.platadiaria.ui.corto
 import pe.platadiaria.ui.mesAnio
 import pe.platadiaria.ui.soles
+import pe.platadiaria.ui.theme.Azul
 import pe.platadiaria.ui.theme.Morado
 import pe.platadiaria.ui.theme.Rojo
 import pe.platadiaria.ui.theme.RojoSuave
@@ -185,6 +187,7 @@ fun MovementRow(m: Movement, onClick: () -> Unit) {
         MovementType.GASTO -> "-" to Texto
         MovementType.AHORRO -> "→ " to Morado
         MovementType.RETIRO -> "← " to Morado
+        MovementType.TRANSFERENCIA -> "⇄ " to Azul
     }
     Row(
         Modifier
@@ -198,8 +201,11 @@ fun MovementRow(m: Movement, onClick: () -> Unit) {
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(m.description, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val fromName = accountName(m.accountId)
+            val toName = accountName(m.toAccountId)
+            val where = if (m.type == MovementType.TRANSFERENCIA) "$fromName → $toName" else "${m.category} · $fromName"
             Text(
-                "${m.category} · ${AccountIds.label(m.accountId)} · ${time.format(timeFmt)}",
+                "$where · ${time.format(timeFmt)}",
                 style = MaterialTheme.typography.bodySmall,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

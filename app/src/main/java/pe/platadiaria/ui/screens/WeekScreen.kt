@@ -1,5 +1,21 @@
 package pe.platadiaria.ui.screens
 
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import pe.platadiaria.data.Profile
+import pe.platadiaria.domain.BudgetLine
+import pe.platadiaria.domain.Categories
+import pe.platadiaria.domain.Money
+import pe.platadiaria.domain.Profiles
+import pe.platadiaria.ui.MoneyField
+import pe.platadiaria.ui.PrimaryButton
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -45,7 +61,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import pe.platadiaria.domain.Calculator
 import pe.platadiaria.domain.PeriodSummary
-import pe.platadiaria.ui.AmountText
+import pe.platadiaria.ui.AnimatedAmountText
+import pe.platadiaria.ui.entrance
+import pe.platadiaria.ui.rememberEntranceState
+import pe.platadiaria.ui.rememberGrow
 import pe.platadiaria.ui.AppCard
 import pe.platadiaria.ui.Badge
 import pe.platadiaria.ui.DayBars
@@ -78,6 +97,10 @@ fun AnalyticsScreen(vm: FinanzasViewModel, nav: Nav) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     val today = LocalDate.now()
     val summary: PeriodSummary = if (tab == 0) Calculator.week(movements, today) else Calculator.month(movements, today, today)
+    val enter = rememberEntranceState()
+    val settings by vm.settings.collectAsState()
+    val thisMonth = remember(movements) { Calculator.month(movements, today, today) }
+    var editingBudgets by remember { mutableStateOf(false) }
 
     Column(
         Modifier
@@ -94,14 +117,22 @@ fun AnalyticsScreen(vm: FinanzasViewModel, nav: Nav) {
             style = MaterialTheme.typography.bodySmall,
         )
 
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(Modifier.entrance(enter, 0), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             StatTile(Icons.Rounded.SouthWest, "Entró", summary.incomeCents, Verde, VerdeSuave, Modifier.weight(1f))
             StatTile(Icons.Rounded.NorthEast, "Salió", summary.expenseCents, Rojo, RojoSuave, Modifier.weight(1f))
             StatTile(Icons.Rounded.Savings, "Guardé", summary.savedCents, Azul, AzulSuave, Modifier.weight(1f))
         }
 
+        // Presupuesto mensual por categoría
+        Box(Modifier.entrance(enter, 1)) {
+            BudgetCard(
+                lines = Calculator.budgetLines(settings.budgets, thisMonth),
+                onEdit = { editingBudgets = true },
+            )
+        }
+
         // Dona por categoría
-        AppCard(Modifier.fillMaxWidth()) {
+        AppCard(Modifier.entrance(enter, 1).fillMaxWidth()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("¿En qué se fue?", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                 summary.changeVsPrevious?.let { pct ->
@@ -146,7 +177,7 @@ fun AnalyticsScreen(vm: FinanzasViewModel, nav: Nav) {
         }
 
         // Barras por día
-        AppCard(Modifier.fillMaxWidth()) {
+        AppCard(Modifier.entrance(enter, 2).fillMaxWidth()) {
             Text("Gasto por día", style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(12.dp))
             val labels = if (tab == 0) listOf("L", "M", "M", "J", "V", "S", "D")
@@ -156,7 +187,7 @@ fun AnalyticsScreen(vm: FinanzasViewModel, nav: Nav) {
         }
 
         // Hábitos
-        AppCard(Modifier.fillMaxWidth(), color = MoradoSuave) {
+        AppCard(Modifier.entrance(enter, 3).fillMaxWidth(), color = MoradoSuave) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = Morado)
                 Spacer(Modifier.width(8.dp))
@@ -168,7 +199,12 @@ fun AnalyticsScreen(vm: FinanzasViewModel, nav: Nav) {
             }
         }
     }
+
+    if (editingBudgets) {
+        BudgetSheet(vm = vm, lastMonth = remember(movements) { Calculator.month(movements, today.minusMonths(1), today) }, onDismiss = { editingBudgets = false }, onSaved = { nav.toast("Presupuesto guardado") })
+    }
 }
+
 
 @Composable
 private fun StatTile(icon: ImageVector, label: String, cents: Long, color: Color, bg: Color, modifier: Modifier = Modifier) {
@@ -192,6 +228,8 @@ private fun StatTile(icon: ImageVector, label: String, cents: Long, color: Color
 @Composable
 private fun Donut(summary: PeriodSummary) {
     val total = summary.expenseCents
+    // La dona se "dibuja" girando cada vez que cambian los datos o el periodo.
+    val grow = rememberGrow(summary.start to total, durationMillis = 1100)
     Box(Modifier.fillMaxWidth().height(210.dp), contentAlignment = Alignment.Center) {
         Canvas(Modifier.size(200.dp)) {
             val stroke = 30.dp.toPx()
@@ -201,10 +239,11 @@ private fun Donut(summary: PeriodSummary) {
             if (total <= 0) {
                 drawArc(Color(0xFFECEAF4), 0f, 360f, false, topLeft, arcSize, style = Stroke(stroke))
             } else {
+                drawArc(Color(0xFFECEAF4), 0f, 360f, false, topLeft, arcSize, style = Stroke(stroke))
                 var start = -90f
                 val gap = if (summary.expenseByCategory.size > 1) 2.5f else 0f
                 summary.expenseByCategory.forEach { c ->
-                    val sweep = 360f * c.cents / total
+                    val sweep = 360f * c.cents / total * grow
                     drawArc(
                         color = Styles.category(c.category).color,
                         startAngle = start + gap / 2,
@@ -219,8 +258,114 @@ private fun Donut(summary: PeriodSummary) {
             }
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            AmountText(total, style = MaterialTheme.typography.headlineSmall)
+            AnimatedAmountText(total, style = MaterialTheme.typography.headlineSmall)
             Text("gastado", style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+/** "Presupuesto del mes": cuánto llevas de cada límite, con colores que avisan. */
+@Composable
+private fun BudgetCard(lines: List<BudgetLine>, onEdit: () -> Unit) {
+    AppCard(Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Presupuesto del mes", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    if (lines.isEmpty()) "Ponle un límite a lo que más gastas" else "Te avisamos al 80 % y si te pasas",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            TextButton(onClick = onEdit) { Text(if (lines.isEmpty()) "Crear" else "Editar") }
+        }
+        lines.forEach { b ->
+            val look = Styles.category(b.category)
+            val color = when {
+                b.over -> Rojo
+                b.percent >= 80 -> Color(0xFFE09A00)
+                else -> Verde
+            }
+            Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconTile(look, size = 40.dp)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Row {
+                        Text(b.category, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                        Text("${soles(b.spentCents)} de ${soles(b.limitCents)}", style = MaterialTheme.typography.labelMedium, color = TextoSuave)
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    ProgressBar(b.fraction.coerceAtMost(1f), height = 8.dp, brush = androidx.compose.ui.graphics.SolidColor(color))
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        if (b.over) "Te pasaste ${soles(-b.leftCents)}" else "Te quedan ${soles(b.leftCents)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = color,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Editar los límites: una fila por categoría de gasto, con lo que gastaste el mes pasado como guía. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun BudgetSheet(vm: FinanzasViewModel, lastMonth: PeriodSummary, onDismiss: () -> Unit, onSaved: () -> Unit) {
+    val settings by vm.settings.collectAsState()
+    val profile = settings.profile ?: Profile.ESTUDIANTE
+    val main = Profiles.expenseGrid(profile)
+    val all = main + Categories.expenseNames.filter { it !in main }
+    val last = lastMonth.expenseByCategory.associate { it.category to it.cents }
+    val values = remember {
+        mutableStateMapOf<String, String>().apply {
+            settings.budgets.forEach { (k, v) -> put(k, Money.toInput(v)) }
+        }
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = Color.White,
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .imePadding()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text("Presupuesto mensual", style = MaterialTheme.typography.titleLarge)
+            Text("Pon un límite solo a lo que quieras controlar. Deja en blanco el resto.", style = MaterialTheme.typography.bodySmall)
+            all.forEach { cat ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconTile(Styles.category(cat), size = 40.dp)
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(if (cat == Categories.OTROS_GASTOS) "Otros" else cat, style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            last[cat]?.let { "Mes pasado: ${soles(it)}" } ?: "Mes pasado: S/ 0",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                    MoneyField(
+                        value = values[cat] ?: "",
+                        onValueChange = { values[cat] = it },
+                        label = "Límite",
+                        modifier = Modifier.width(140.dp),
+                    )
+                }
+            }
+            PrimaryButton(
+                text = "Guardar presupuesto",
+                onClick = {
+                    vm.setBudgets(values.mapValues { Money.parseCents(it.value) ?: 0L }.filterValues { it > 0 })
+                    onSaved()
+                    onDismiss()
+                },
+            )
         }
     }
 }

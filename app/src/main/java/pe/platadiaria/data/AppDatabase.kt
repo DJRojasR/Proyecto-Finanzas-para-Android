@@ -10,19 +10,30 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.Update
 import androidx.room.Upsert
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface AccountDao {
-    @Query("SELECT * FROM accounts")
+    @Query("SELECT * FROM accounts ORDER BY sortOrder ASC, name ASC")
     fun observeAll(): Flow<List<Account>>
+
+    @Query("SELECT COUNT(*) FROM accounts")
+    suspend fun count(): Int
 
     @Upsert
     suspend fun upsertAll(accounts: List<Account>)
+
+    @Delete
+    suspend fun delete(account: Account)
 }
 
 @Dao
 interface MovementDao {
+    @Query("SELECT COUNT(*) FROM movements WHERE accountId = :id OR toAccountId = :id")
+    suspend fun countForAccount(id: String): Int
+
     @Query("SELECT * FROM movements ORDER BY timestamp DESC")
     fun observeAll(): Flow<List<Movement>>
 
@@ -52,6 +63,21 @@ interface GoalDao {
 }
 
 @Dao
+interface RecurringDao {
+    @Query("SELECT * FROM recurring ORDER BY active DESC, dayOfMonth ASC")
+    fun observeAll(): Flow<List<RecurringPayment>>
+
+    @Insert
+    suspend fun insert(r: RecurringPayment): Long
+
+    @Update
+    suspend fun update(r: RecurringPayment)
+
+    @Delete
+    suspend fun delete(r: RecurringPayment)
+}
+
+@Dao
 interface DebtDao {
     @Query("SELECT * FROM debts ORDER BY settled ASC, createdAt DESC")
     fun observeAll(): Flow<List<Debt>>
@@ -66,9 +92,76 @@ interface DebtDao {
     suspend fun delete(debt: Debt)
 }
 
+/**
+ * Versión 2 → 3: transferencias entre billeteras y pagos fijos.
+ * IMPORTANTE: desde ahora, cada cambio en las tablas necesita una Migration como esta
+ * para no borrar los datos de los usuarios.
+ */
+val MIGRATION_2_3 = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `movements` ADD COLUMN `toAccountId` TEXT")
+        db.execSQL("ALTER TABLE `movements` ADD COLUMN `recurringId` INTEGER")
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `recurring` (" +
+                "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                "`name` TEXT NOT NULL, " +
+                "`category` TEXT NOT NULL, " +
+                "`amountCents` INTEGER NOT NULL, " +
+                "`dayOfMonth` INTEGER NOT NULL, " +
+                "`accountId` TEXT NOT NULL, " +
+                "`remainingInstallments` INTEGER, " +
+                "`lastPaidMonth` INTEGER NOT NULL, " +
+                "`active` INTEGER NOT NULL, " +
+                "`createdAt` INTEGER NOT NULL)",
+        )
+    }
+}
+
+/**
+ * Versión 3 → 4: billeteras con nombre, tipo (efectivo, billetera digital, banco, tarjeta de crédito),
+ * color/ícono de catálogo, orden, archivado, línea y día de pago de tarjetas.
+ * La tabla se recrea copiando los saldos; las 4 billeteras de antes conservan su id.
+ */
+val MIGRATION_3_4 = object : Migration(3, 4) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `accounts_new` (" +
+                "`id` TEXT NOT NULL, " +
+                "`initialCents` INTEGER NOT NULL, " +
+                "`name` TEXT NOT NULL, " +
+                "`kind` TEXT NOT NULL, " +
+                "`presetKey` TEXT NOT NULL, " +
+                "`sortOrder` INTEGER NOT NULL, " +
+                "`archived` INTEGER NOT NULL, " +
+                "`creditLimitCents` INTEGER, " +
+                "`payDay` INTEGER, " +
+                "PRIMARY KEY(`id`))",
+        )
+        db.execSQL(
+            "INSERT INTO `accounts_new` (`id`, `initialCents`, `name`, `kind`, `presetKey`, `sortOrder`, `archived`) " +
+                "SELECT `id`, `initialCents`, " +
+                "CASE `id` WHEN 'EFECTIVO' THEN 'Efectivo' WHEN 'YAPE' THEN 'Yape' WHEN 'PLIN' THEN 'Plin' WHEN 'BANCO' THEN 'Banco' ELSE `id` END, " +
+                "CASE `id` WHEN 'EFECTIVO' THEN 'CASH' WHEN 'BANCO' THEN 'BANK' ELSE 'WALLET' END, " +
+                "CASE `id` WHEN 'EFECTIVO' THEN 'efectivo' WHEN 'YAPE' THEN 'yape' WHEN 'PLIN' THEN 'plin' WHEN 'BANCO' THEN 'banco' ELSE 'custom' END, " +
+                "CASE `id` WHEN 'EFECTIVO' THEN 0 WHEN 'YAPE' THEN 1 WHEN 'PLIN' THEN 2 WHEN 'BANCO' THEN 3 ELSE 9 END, " +
+                "0 FROM `accounts`",
+        )
+        db.execSQL("DROP TABLE `accounts`")
+        db.execSQL("ALTER TABLE `accounts_new` RENAME TO `accounts`")
+        // Si alguna de las 4 billeteras no existía todavía (nunca se pusieron saldos), se crea en 0.
+        db.execSQL(
+            "INSERT OR IGNORE INTO `accounts` (`id`, `initialCents`, `name`, `kind`, `presetKey`, `sortOrder`, `archived`) VALUES " +
+                "('EFECTIVO', 0, 'Efectivo', 'CASH', 'efectivo', 0, 0), " +
+                "('YAPE', 0, 'Yape', 'WALLET', 'yape', 1, 0), " +
+                "('PLIN', 0, 'Plin', 'WALLET', 'plin', 2, 0), " +
+                "('BANCO', 0, 'Banco', 'BANK', 'banco', 3, 0)",
+        )
+    }
+}
+
 @Database(
-    entities = [Account::class, Movement::class, Goal::class, Debt::class],
-    version = 2,
+    entities = [Account::class, Movement::class, Goal::class, Debt::class, RecurringPayment::class],
+    version = 4,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -76,6 +169,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun movementDao(): MovementDao
     abstract fun goalDao(): GoalDao
     abstract fun debtDao(): DebtDao
+    abstract fun recurringDao(): RecurringDao
 
     companion object {
         @Volatile
@@ -88,8 +182,10 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "plata_diaria.db",
                 )
-                    // Beta: si cambia la estructura, se borran los datos de prueba.
-                    .fallbackToDestructiveMigration(dropAllTables = true)
+                    // Desde la v2 los datos se conservan al actualizar (ver MIGRATION_2_3 y MIGRATION_3_4).
+                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4)
+                    // Solo la v1 (primera beta) se borra, porque su estructura era muy distinta.
+                    .fallbackToDestructiveMigrationFrom(true, 1)
                     .build()
                     .also { instance = it }
             }

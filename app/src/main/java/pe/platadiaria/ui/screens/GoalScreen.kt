@@ -38,6 +38,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -64,7 +65,12 @@ import pe.platadiaria.domain.GoalProgress
 import pe.platadiaria.domain.Money
 import pe.platadiaria.ui.AccountSelector
 import pe.platadiaria.ui.AmountText
+import pe.platadiaria.ui.AnimatedAmountText
+import pe.platadiaria.ui.ConfettiBurst
+import pe.platadiaria.ui.entrance
+import pe.platadiaria.ui.rememberEntranceState
 import pe.platadiaria.ui.AppCard
+import pe.platadiaria.ui.activeAccounts
 import pe.platadiaria.ui.Badge
 import pe.platadiaria.ui.CircleIconButton
 import pe.platadiaria.ui.DateButton
@@ -95,9 +101,10 @@ import java.time.LocalDate
 
 /** Metas de ahorro (tipo "pockets" del ejemplo) + cuaderno de deudas. */
 @Composable
-fun GoalsScreen(vm: FinanzasViewModel, nav: Nav) {
+fun GoalsScreen(vm: FinanzasViewModel, nav: Nav, initialTab: Int = 0) {
     val goals by vm.goals.collectAsState()
-    var tab by rememberSaveable { mutableIntStateOf(0) }
+    val settings by vm.settings.collectAsState()
+    var tab by rememberSaveable(initialTab) { mutableIntStateOf(initialTab) }
     var selectedId by rememberSaveable { mutableStateOf<Long?>(null) }
     var creating by remember { mutableStateOf(false) }
 
@@ -108,6 +115,8 @@ fun GoalsScreen(vm: FinanzasViewModel, nav: Nav) {
         return
     }
 
+    val enter = rememberEntranceState()
+
     LazyColumn(
         Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 120.dp),
@@ -115,22 +124,40 @@ fun GoalsScreen(vm: FinanzasViewModel, nav: Nav) {
     ) {
         item {
             Text(
-                if (tab == 0) "Mis metas" else "Deudas",
+                when (tab) { 0 -> "Mis metas"; 1 -> "Pagos fijos"; else -> "Deudas" },
                 style = MaterialTheme.typography.headlineSmall,
                 modifier = Modifier.statusBarsPadding().padding(top = 16.dp),
             )
         }
-        item { PillTabs(listOf("Metas", "Deudas"), tab, { tab = it }, Modifier.fillMaxWidth()) }
+        item { PillTabs(listOf("Metas", "Pagos fijos", "Deudas"), tab, { tab = it }, Modifier.fillMaxWidth()) }
 
         if (tab == 1) {
+            item { RecurringContent(vm, nav) }
+        } else if (tab == 2) {
             item { DebtsContent(vm) }
         } else {
-            item { SavingsSummary(goals) }
+            item { Box(Modifier.entrance(enter, 0)) { SavingsSummary(goals) } }
+            val hasEmergency = goals.any { it.goal.iconKey == "emergencia" }
+            if (!hasEmergency && !settings.emergencyDismissed) {
+                item {
+                    Box(Modifier.entrance(enter, 1)) {
+                        EmergencyCard(
+                            target3 = vm.emergencyTarget(3),
+                            target6 = vm.emergencyTarget(6),
+                            onCreate = { target ->
+                                vm.createEmergencyFund(target)
+                                nav.toast("Fondo de emergencia creado 🛡")
+                            },
+                            onDismiss = vm::dismissEmergency,
+                        )
+                    }
+                }
+            }
             item { SectionTitle("Mis bolsillos", action = "+ Nueva", onAction = { creating = true }) }
             val cells: List<GoalProgress?> = goals + listOf(null)
-            cells.chunked(2).forEach { row ->
+            cells.chunked(2).forEachIndexed { rowIndex, row ->
                 item {
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(Modifier.entrance(enter, rowIndex + 1), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         row.forEach { p ->
                             if (p == null) {
                                 CreateCard(Modifier.weight(1f), onClick = { creating = true })
@@ -151,6 +178,7 @@ fun GoalsScreen(vm: FinanzasViewModel, nav: Nav) {
             onCreate = { name, icon, target, deadline ->
                 vm.createGoal(name, icon, target, deadline)
                 creating = false
+                nav.toast("Meta \"$name\" creada. ¡A ahorrar!")
             },
         )
     }
@@ -170,7 +198,7 @@ private fun SavingsSummary(goals: List<GoalProgress>) {
     ) {
         Text("Ahorro total", color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.height(6.dp))
-        AmountText(saved, color = Color.White)
+        AnimatedAmountText(saved, color = Color.White)
         Spacer(Modifier.height(14.dp))
         Box(contentAlignment = Alignment.Center) {
             ProgressBar(fraction, height = 26.dp, track = NocheClaro)
@@ -242,65 +270,76 @@ private fun GoalDetail(vm: FinanzasViewModel, p: GoalProgress, nav: Nav, onBack:
     val look = Styles.goal(p.goal.iconKey)
     val weekly = Calculator.weeklyNeeded(p, LocalDate.now())
 
-    Column(
-        Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .statusBarsPadding()
-            .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 120.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            CircleIconButton(Icons.Rounded.ArrowBack, "Volver", onClick = onBack)
-            Spacer(Modifier.width(14.dp))
-            Text("Detalle de meta", style = MaterialTheme.typography.titleLarge)
-        }
-        Spacer(Modifier.height(24.dp))
-        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-            IconTile(look, size = 64.dp, solid = true)
-            Spacer(Modifier.height(10.dp))
-            Text(p.goal.name, style = MaterialTheme.typography.titleMedium, color = TextoSuave)
-            p.goal.deadlineEpochDay?.let {
-                Text("Para el ${LocalDate.ofEpochDay(it).largo().lowercase()}", style = MaterialTheme.typography.bodySmall)
+    // Confeti cuando la meta llega al 100 %
+    var confetti by remember { mutableIntStateOf(0) }
+    var lastPercent by remember { mutableIntStateOf(p.percent) }
+    LaunchedEffect(p.percent) {
+        if (lastPercent < 100 && p.percent >= 100) confetti++
+        lastPercent = p.percent
+    }
+
+    Box(Modifier.fillMaxSize()) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .statusBarsPadding()
+                .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 120.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                CircleIconButton(Icons.Rounded.ArrowBack, "Volver", onClick = onBack)
+                Spacer(Modifier.width(14.dp))
+                Text("Detalle de meta", style = MaterialTheme.typography.titleLarge)
+            }
+            Spacer(Modifier.height(24.dp))
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                IconTile(look, size = 64.dp, solid = true)
+                Spacer(Modifier.height(10.dp))
+                Text(p.goal.name, style = MaterialTheme.typography.titleMedium, color = TextoSuave)
+                p.goal.deadlineEpochDay?.let {
+                    Text("Para el ${LocalDate.ofEpochDay(it).largo().lowercase()}", style = MaterialTheme.typography.bodySmall)
+                }
+                Spacer(Modifier.height(8.dp))
+                AnimatedAmountText(p.savedCents, style = MaterialTheme.typography.displaySmall.copy(fontSize = MaterialTheme.typography.displaySmall.fontSize * 1.2f))
+            }
+            Spacer(Modifier.height(20.dp))
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text("Meta: ${soles(p.goal.targetCents)}", style = MaterialTheme.typography.titleSmall, color = TextoSuave, modifier = Modifier.weight(1f))
+                Text("${p.percent}%", style = MaterialTheme.typography.titleLarge, color = Morado)
             }
             Spacer(Modifier.height(8.dp))
-            AmountText(p.savedCents, style = MaterialTheme.typography.displaySmall.copy(fontSize = MaterialTheme.typography.displaySmall.fontSize * 1.2f))
-        }
-        Spacer(Modifier.height(20.dp))
-        Row(verticalAlignment = Alignment.Bottom) {
-            Text("Meta: ${soles(p.goal.targetCents)}", style = MaterialTheme.typography.titleSmall, color = TextoSuave, modifier = Modifier.weight(1f))
-            Text("${p.percent}%", style = MaterialTheme.typography.titleLarge, color = Morado)
-        }
-        Spacer(Modifier.height(8.dp))
-        ProgressBar(p.fraction, height = 18.dp)
-        Spacer(Modifier.height(10.dp))
-        Text(
-            when {
-                p.missingCents == 0L -> "¡Lo lograste! 🎉"
-                weekly != null -> "Te falta ${soles(p.missingCents)}. Guarda ${soles(weekly)} por semana para llegar a tiempo."
-                else -> "Te falta ${soles(p.missingCents)}."
-            },
-            style = MaterialTheme.typography.bodyMedium,
-        )
+            ProgressBar(p.fraction, height = 18.dp)
+            Spacer(Modifier.height(10.dp))
+            Text(
+                when {
+                    p.missingCents == 0L -> "¡Lo lograste! 🎉"
+                    weekly != null -> "Te falta ${soles(p.missingCents)}. Guarda ${soles(weekly)} por semana para llegar a tiempo."
+                    else -> "Te falta ${soles(p.missingCents)}."
+                },
+                style = MaterialTheme.typography.bodyMedium,
+            )
 
-        Spacer(Modifier.height(24.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-            RoundAction(Icons.Rounded.Add, "Aportar") { action = "aportar" }
-            RoundAction(Icons.Rounded.North, "Retirar") { action = "retirar" }
-            RoundAction(Icons.Rounded.Delete, "Eliminar", tint = Rojo) { askDelete = true }
-        }
+            Spacer(Modifier.height(24.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                RoundAction(Icons.Rounded.Add, "Aportar") { action = "aportar" }
+                RoundAction(Icons.Rounded.North, "Retirar") { action = "retirar" }
+                RoundAction(Icons.Rounded.Delete, "Eliminar", tint = Rojo) { askDelete = true }
+            }
 
-        Spacer(Modifier.height(24.dp))
-        Text("Historial", style = MaterialTheme.typography.titleLarge)
-        Spacer(Modifier.height(10.dp))
-        if (history.isEmpty()) {
-            Text("Aún no hay aportes. Empieza con lo que puedas, aunque sea S/ 5.", style = MaterialTheme.typography.bodySmall)
-        } else {
-            AppCard(Modifier.fillMaxWidth(), padding = 8.dp) {
-                history.forEach { m ->
-                    MovementRow(m, onClick = { nav.quickAdd(QuickAddRequest(m.type, m.category, editing = m)) })
+            Spacer(Modifier.height(24.dp))
+            Text("Historial", style = MaterialTheme.typography.titleLarge)
+            Spacer(Modifier.height(10.dp))
+            if (history.isEmpty()) {
+                Text("Aún no hay aportes. Empieza con lo que puedas, aunque sea S/ 5.", style = MaterialTheme.typography.bodySmall)
+            } else {
+                AppCard(Modifier.fillMaxWidth(), padding = 8.dp) {
+                    history.forEach { m ->
+                        MovementRow(m, onClick = { nav.quickAdd(QuickAddRequest(m.type, m.category, editing = m)) })
+                    }
                 }
             }
         }
+        ConfettiBurst(confetti, Modifier.fillMaxSize())
     }
 
     action?.let { a ->
@@ -310,7 +349,14 @@ private fun GoalDetail(vm: FinanzasViewModel, p: GoalProgress, nav: Nav, onBack:
             maxCents = if (a == "retirar") p.savedCents else null,
             onDismiss = { action = null },
             onConfirm = { cents, account ->
-                if (a == "aportar") vm.contributeToGoal(p.goal, cents, account) else vm.withdrawFromGoal(p.goal, cents, account)
+                if (a == "aportar") {
+                    vm.contributeToGoal(p.goal, cents, account)
+                    val reached = p.savedCents + cents >= p.goal.targetCents
+                    nav.toast(if (reached) "¡Completaste ${p.goal.name}! 🎉" else "Guardaste ${soles(cents)} en ${p.goal.name}")
+                } else {
+                    vm.withdrawFromGoal(p.goal, cents, account)
+                    nav.toast("Sacaste ${soles(cents)} de ${p.goal.name}")
+                }
                 action = null
             },
         )
@@ -353,7 +399,8 @@ private fun GoalAmountDialog(
     onConfirm: (Long, String) -> Unit,
 ) {
     var amount by remember { mutableStateOf("") }
-    var account by remember { mutableStateOf(AccountIds.EFECTIVO) }
+    val firstAccount = activeAccounts().firstOrNull()?.id ?: AccountIds.EFECTIVO
+    var account by remember { mutableStateOf(firstAccount) }
     val cents = Money.parseCents(amount) ?: 0L
     val tooMuch = maxCents != null && cents > maxCents
     AlertDialog(
@@ -460,6 +507,45 @@ private fun CreateGoalSheet(onDismiss: () -> Unit, onCreate: (String, String, Lo
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth(),
             )
+        }
+    }
+}
+
+/** Propuesta opcional: crear un fondo de emergencia de 3 o 6 meses de gastos. */
+@Composable
+private fun EmergencyCard(target3: Long, target6: Long, onCreate: (Long) -> Unit, onDismiss: () -> Unit) {
+    var months by remember { mutableIntStateOf(3) }
+    val target = if (months == 3) target3 else target6
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(26.dp))
+            .background(Color(0xFFFDECEC))
+            .padding(18.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconTile(Styles.goal("emergencia"), size = 46.dp, solid = true)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Fondo de emergencia", style = MaterialTheme.typography.titleMedium)
+                Text("Opcional · plata guardada para imprevistos (salud, celular roto, quedarte sin trabajo).", style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SelectChip("3 meses", selected = months == 3, onClick = { months = 3 })
+            SelectChip("6 meses", selected = months == 6, onClick = { months = 6 })
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            if (target > 0) "Meta recomendada: ${soles(target)} ($months meses de tus gastos)" else "Registra algunos gastos y te recomendamos un monto.",
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        Spacer(Modifier.height(12.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            PrimaryButton("Crear fondo", enabled = target > 0, onClick = { onCreate(target) }, modifier = Modifier.weight(1f))
+            Spacer(Modifier.width(8.dp))
+            TextButton(onClick = onDismiss) { Text("Ahora no", color = TextoSuave) }
         }
     }
 }
