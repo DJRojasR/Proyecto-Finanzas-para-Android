@@ -335,6 +335,57 @@ class QuickParserTest {
     }
 
     @Test
+    fun cuestionario() {
+        // Estudiante: le dan cada semana (viernes), combi, menú 5 días, quiere laptop
+        val e = mapOf(
+            "nombre" to "Ana", "perfil" to "ESTUDIANTE", "e_fuentes" to "Padres,Cachuelo",
+            "e_frecuencia" to "semana", "e_dia" to "5", "e_monto" to "5000",
+            "e_dias" to "5", "e_transporte" to "bus", "e_almuerzo" to "menu",
+            "e_gastos" to "Delivery,Comida", "e_meta" to "laptop",
+        )
+        val steps = Questionnaire.steps(e).map { it.key }
+        assertEquals(true, "e_dia" in steps && steps.last() == Questionnaire.SUMMARY_KEY)
+        val r = Questionnaire.build(e)
+        assertEquals(Profile.ESTUDIANTE, r.profile)
+        assertEquals(ScheduleType.WEEKLY, r.scheduleType)
+        assertEquals(5L, r.scheduleValue)
+        assertEquals(5000L, r.incomeCents)
+        assertEquals(listOf(PlanItem("Comida", 1200, PlanFreq.DIA, 5), PlanItem("Transporte", 400, PlanFreq.DIA, 5)), r.plan)
+        assertEquals("laptop", r.goal?.iconKey)
+        assertEquals(false, r.emergency)
+        assertEquals(listOf("Padres", "Cachuelo"), r.incomeOrder)
+        // La cuadrícula pone primero lo elegido
+        assertEquals(listOf("Delivery", "Comida", "Transporte"), Profiles.expenseGrid(Profile.ESTUDIANTE, r.expenseOrder).take(3))
+        assertEquals(Categories.OTROS_GASTOS, Profiles.expenseGrid(Profile.ESTUDIANTE, r.expenseOrder).last())
+
+        // Trabajador: quincenal, grati sí, tarjeta BCP, sin ahorros, trabaja desde casa
+        val t = mapOf(
+            "perfil" to "SUELDO", "t_frecuencia" to "quincena", "t_monto" to "150000", "t_extras" to "grati",
+            "t_dias" to "5", "t_transporte" to "casa", "t_almuerzo" to "casa", "t_fijos" to "Alquiler,Luz",
+            "t_tarjeta" to "bcp", "t_emergencia" to "no",
+        )
+        val rt = Questionnaire.build(t)
+        assertEquals(ScheduleType.BIWEEKLY, rt.scheduleType)
+        assertEquals(true, rt.gratiOn)
+        assertEquals(false, rt.ctsOn)
+        assertEquals("bcp", rt.cardPreset)
+        assertEquals(true, rt.emergency)
+        assertEquals(emptyList<PlanItem>(), rt.plan)
+        assertEquals(listOf("Alquiler", "Luz"), rt.fixedSuggestions)
+        assertEquals(false, "t_dia" in Questionnaire.steps(t).map { it.key })
+        assertEquals(true, "t_dia" in Questionnaire.steps(t + ("t_frecuencia" to "mes")).map { it.key })
+
+        // Independiente con ingresos variables: sin fecha, fondo de 6 meses
+        val ri = Questionnaire.build(mapOf("perfil" to "INDEPENDIENTE", "i_estabilidad" to "varian", "i_lugar" to "cliente", "i_dias" to "4", "i_colchon" to "poco"))
+        assertEquals(ScheduleType.NONE, ri.scheduleType)
+        assertEquals(6, ri.emergencyMonths)
+        assertEquals(listOf(PlanItem("Transporte", 1500, PlanFreq.DIA, 4)), ri.plan)
+
+        // Guardar y leer respuestas
+        assertEquals(e, Questionnaire.decode(Questionnaire.encode(e)))
+    }
+
+    @Test
     fun money() {
         assertEquals(150050L, Money.parseCents("1,500.50"))
         assertEquals(150000L, Money.parseCents("1,500"))

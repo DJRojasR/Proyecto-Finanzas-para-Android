@@ -17,7 +17,7 @@ object Profiles {
 
     fun shortName(p: Profile): String = when (p) {
         Profile.ESTUDIANTE -> "Estudiante"
-        Profile.SUELDO -> "Sueldo fijo"
+        Profile.SUELDO -> "Trabajador"
         Profile.INDEPENDIENTE -> "Independiente"
     }
 
@@ -32,6 +32,20 @@ object Profiles {
         Profile.ESTUDIANTE -> listOf("Transporte", "Comida", "Delivery", "Estudios", "Entretenimiento", "Personal", "Servicios", Categories.OTROS_GASTOS)
         Profile.SUELDO -> listOf("Transporte", "Comida", "Alquiler", "Servicios", "Casa y familia", "Salud", "Entretenimiento", Categories.OTROS_GASTOS)
         Profile.INDEPENDIENTE -> listOf("Transporte", "Comida", "Trabajo", "Servicios", "Alquiler", "Salud", "Entretenimiento", Categories.OTROS_GASTOS)
+    }
+
+    /** Cuadrícula de gastos con las categorías elegidas en el cuestionario primero (8 en total, "Otros" al final). */
+    fun expenseGrid(p: Profile, preferred: List<String>): List<String> {
+        if (preferred.isEmpty()) return expenseGrid(p)
+        val base = expenseGrid(p).filter { it != Categories.OTROS_GASTOS }
+        return ((preferred + base).filter { it != Categories.OTROS_GASTOS }.distinct().take(7)) + Categories.OTROS_GASTOS
+    }
+
+    /** Ingresos con los elegidos en el cuestionario primero ("Otros" al final). */
+    fun incomeGrid(p: Profile, preferred: List<String>): List<String> {
+        if (preferred.isEmpty()) return incomeGrid(p)
+        val base = incomeGrid(p).filter { it != Categories.OTROS_INGRESOS }
+        return (preferred + base).filter { it != Categories.OTROS_INGRESOS }.distinct().take(7) + Categories.OTROS_INGRESOS
     }
 
     fun incomeGrid(p: Profile): List<String> = when (p) {

@@ -63,6 +63,7 @@ import pe.platadiaria.ui.Nav
 import pe.platadiaria.ui.PrimaryButton
 import pe.platadiaria.ui.Screen
 import pe.platadiaria.ui.SheetKind
+import pe.platadiaria.ui.Styles
 import pe.platadiaria.ui.soles
 import pe.platadiaria.ui.theme.Morado
 
@@ -136,10 +137,24 @@ fun SettingsScreen(vm: FinanzasViewModel, nav: Nav) {
             }
         }
 
-        Text("¿Cómo recibes tu dinero?", style = MaterialTheme.typography.titleMedium)
-        Text("Cambia las categorías, los textos y cómo calculamos tu próxima plata.", style = MaterialTheme.typography.bodySmall)
-        Profile.entries.forEach { p ->
-            ProfileOption(p, selected = p == profile, onClick = { vm.setProfile(p) })
+        // Perfil + cuestionario
+        AppCard(Modifier.fillMaxWidth()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconTile(Styles.profile(profile), size = 52.dp, solid = true)
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Tu perfil", style = MaterialTheme.typography.bodySmall)
+                    Text(Profiles.shortName(profile), style = MaterialTheme.typography.titleLarge)
+                    Text(Profiles.description(profile), style = MaterialTheme.typography.bodySmall)
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            PrimaryButton("Volver a responder el cuestionario", onClick = nav.openQuiz)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "Puedes cambiar de estudiante a trabajador (o al revés). Tus movimientos, metas y billeteras no se borran.",
+                style = MaterialTheme.typography.bodySmall,
+            )
         }
 
         Spacer(Modifier.height(4.dp))
@@ -295,7 +310,7 @@ fun SettingsScreen(vm: FinanzasViewModel, nav: Nav) {
         }
 
         Text(
-            "Plata Diaria 0.8 beta · tus datos se guardan solo en este celular.",
+            "Plata Diaria 0.9 beta · tus datos se guardan solo en este celular.",
             style = MaterialTheme.typography.bodySmall,
         )
     }

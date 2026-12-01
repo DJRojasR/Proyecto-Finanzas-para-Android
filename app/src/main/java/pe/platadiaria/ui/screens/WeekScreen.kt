@@ -313,7 +313,7 @@ private fun BudgetCard(lines: List<BudgetLine>, onEdit: () -> Unit) {
 private fun BudgetSheet(vm: FinanzasViewModel, lastMonth: PeriodSummary, onDismiss: () -> Unit, onSaved: () -> Unit) {
     val settings by vm.settings.collectAsState()
     val profile = settings.profile ?: Profile.ESTUDIANTE
-    val main = Profiles.expenseGrid(profile)
+    val main = Profiles.expenseGrid(profile, settings.expenseOrder)
     val all = main + Categories.expenseNames.filter { it !in main }
     val last = lastMonth.expenseByCategory.associate { it.category to it.cents }
     val values = remember {

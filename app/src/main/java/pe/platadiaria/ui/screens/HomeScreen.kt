@@ -100,6 +100,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import pe.platadiaria.data.AccountIds
 import pe.platadiaria.data.MovementType
 import pe.platadiaria.data.Profile
@@ -270,6 +271,8 @@ fun HomeScreen(vm: FinanzasViewModel, nav: Nav) {
                     showIncome = showIncome,
                     onToggle = { showIncome = it },
                     profile = profile,
+                    expenseOrder = settings.expenseOrder,
+                    incomeOrder = settings.incomeOrder,
                     month = month,
                     budgets = settings.budgets,
                     onExpense = { nav.quickAdd(QuickAddRequest(MovementType.GASTO, it)) },
@@ -340,72 +343,77 @@ private fun Header(userName: String, profile: Profile, nav: Nav) {
         wave.animateTo(1f, spring(dampingRatio = 0.35f, stiffness = 120f))
     }
 
-    Row(
+    Column(
         Modifier
             .fillMaxWidth()
             .statusBarsPadding()
-            .padding(top = 14.dp, bottom = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(top = 14.dp, bottom = 6.dp),
     ) {
-        // Avatar con inicial (o ícono del perfil si no hay nombre)
-        val interaction = remember { MutableInteractionSource() }
-        Box(
-            Modifier
-                .pressScale(interaction)
-                .size(54.dp)
-                .shadow(8.dp, CircleShape, ambientColor = Morado.copy(alpha = 0.35f), spotColor = Morado.copy(alpha = 0.35f))
-                .clip(CircleShape)
-                .background(MoradoDegradado)
-                .clickable(interactionSource = interaction, indication = LocalIndication.current) { nav.go(Screen.AJUSTES) },
-            contentAlignment = Alignment.Center,
-        ) {
-            if (name.isNotEmpty()) {
-                Text(
-                    name.first().uppercase(),
-                    color = Color.White,
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                )
-            } else {
-                Icon(Styles.profile(profile).icon, contentDescription = null, tint = Color.White)
+        // Fila de arriba: avatar · saludo y fecha · ajustes
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            val interaction = remember { MutableInteractionSource() }
+            Box(
+                Modifier
+                    .pressScale(interaction)
+                    .size(56.dp)
+                    .shadow(8.dp, CircleShape, ambientColor = Morado.copy(alpha = 0.35f), spotColor = Morado.copy(alpha = 0.35f))
+                    .clip(CircleShape)
+                    .background(MoradoDegradado)
+                    .clickable(interactionSource = interaction, indication = LocalIndication.current) { nav.go(Screen.AJUSTES) },
+                contentAlignment = Alignment.Center,
+            ) {
+                if (name.isNotEmpty()) {
+                    Text(name.first().uppercase(), color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                } else {
+                    Icon(Styles.profile(profile).icon, contentDescription = null, tint = Color.White)
+                }
             }
-        }
-        Spacer(Modifier.width(14.dp))
-
-        Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    if (name.isEmpty()) "$greeting" else "$greeting,",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = TextoSuave,
-                )
-                Spacer(Modifier.width(4.dp))
-                Text(
-                    emoji,
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.graphicsLayer {
-                        scaleX = 0.4f + 0.6f * wave.value
-                        scaleY = 0.4f + 0.6f * wave.value
-                        rotationZ = (1f - wave.value) * -30f
-                    },
-                )
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                // Etiqueta del perfil, encima del saludo
+                // Sin "píldora" ni relleno: así queda alineada con el saludo
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        Styles.profile(profile).icon,
+                        contentDescription = null,
+                        tint = Morado,
+                        modifier = Modifier.size(15.dp),
+                    )
+                    Spacer(Modifier.width(5.dp))
+                    Text(
+                        Profiles.shortName(profile).uppercase(),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Morado,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.sp,
+                    )
+                }
+                Spacer(Modifier.height(4.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        if (name.isEmpty()) greeting else "$greeting, $name",
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        emoji,
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.graphicsLayer {
+                            scaleX = 0.4f + 0.6f * wave.value
+                            scaleY = 0.4f + 0.6f * wave.value
+                            rotationZ = (1f - wave.value) * -30f
+                        },
+                    )
+                }
+                Spacer(Modifier.height(2.dp))
+                Text(dateText, style = MaterialTheme.typography.bodySmall, color = TextoSuave, maxLines = 1)
             }
-            Text(
-                name.ifEmpty { "¿Cómo va tu plata?" },
-                style = MaterialTheme.typography.headlineSmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                "$dateText · ${Profiles.shortName(profile)}",
-                style = MaterialTheme.typography.labelMedium,
-                color = Morado,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Spacer(Modifier.width(8.dp))
+            CircleIconButton(Icons.Rounded.Settings, "Ajustes", onClick = { nav.go(Screen.AJUSTES) })
         }
-
-        CircleIconButton(Icons.Rounded.Settings, "Ajustes", onClick = { nav.go(Screen.AJUSTES) })
     }
 }
 
@@ -637,6 +645,8 @@ private fun MoneyFlowSection(
     showIncome: Boolean,
     onToggle: (Boolean) -> Unit,
     profile: Profile,
+    expenseOrder: List<String>,
+    incomeOrder: List<String>,
     month: PeriodSummary,
     budgets: Map<String, Long>,
     onExpense: (String) -> Unit,
@@ -681,7 +691,7 @@ private fun MoneyFlowSection(
                     Text("Este mes recibiste ${soles(month.incomeCents)}", style = MaterialTheme.typography.bodySmall, color = Verde)
                     Spacer(Modifier.height(12.dp))
                     CategoryGrid(
-                        names = Profiles.incomeGrid(profile),
+                        names = Profiles.incomeGrid(profile, incomeOrder),
                         amounts = month.incomeByCategory.associate { it.category to it.cents },
                         budgets = emptyMap(),
                         caption = "Toca para registrar un ingreso",
@@ -692,7 +702,7 @@ private fun MoneyFlowSection(
                     Text("Este mes gastaste ${soles(month.expenseCents)}", style = MaterialTheme.typography.bodySmall)
                     Spacer(Modifier.height(12.dp))
                     CategoryGrid(
-                        names = Profiles.expenseGrid(profile),
+                        names = Profiles.expenseGrid(profile, expenseOrder),
                         amounts = month.expenseByCategory.associate { it.category to it.cents },
                         budgets = budgets,
                         caption = if (budgets.isEmpty()) "Toca una categoría para registrar un gasto · Presupuestos en Análisis"

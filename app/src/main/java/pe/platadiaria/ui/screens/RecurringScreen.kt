@@ -56,6 +56,7 @@ import pe.platadiaria.domain.Recurring
 import pe.platadiaria.ui.AccountSelector
 import pe.platadiaria.ui.AnimatedAmountText
 import pe.platadiaria.ui.AppCard
+import pe.platadiaria.ui.DayOfMonthPicker
 import pe.platadiaria.ui.accountName
 import pe.platadiaria.ui.FinanzasViewModel
 import pe.platadiaria.ui.IconTile
@@ -145,7 +146,9 @@ fun RecurringContent(vm: FinanzasViewModel, nav: Nav) {
                 )
                 Spacer(Modifier.height(12.dp))
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    suggestions(profile).forEach { (name, cat) ->
+                    val fromQuiz = settings.quizAnswers["t_fijos"].orEmpty().split(",").filter { it.isNotBlank() }
+                        .map { it to quizCategory(it) }
+                    (fromQuiz + suggestions(profile)).distinctBy { it.first }.forEach { (name, cat) ->
                         SelectChip(name, selected = false, onClick = { editing = newPayment(name, cat) }, look = Styles.category(cat))
                     }
                 }
@@ -329,15 +332,8 @@ private fun RecurringSheet(
                 }
             }
 
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("¿Qué día vence?", style = MaterialTheme.typography.titleSmall)
-                    if (day >= 29) Text("Si el mes es más corto, el último día.", style = MaterialTheme.typography.bodySmall)
-                }
-                RoundStep(Icons.Rounded.Remove) { day = (day - 1).coerceAtLeast(1) }
-                Text("Día $day", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 14.dp))
-                RoundStep(Icons.Rounded.Add) { day = (day + 1).coerceAtMost(31) }
-            }
+            Text("¿Qué día vence cada mes?", style = MaterialTheme.typography.titleSmall)
+            DayOfMonthPicker(day = day, onDay = { day = it })
 
             Text("¿Con qué lo pagas?", style = MaterialTheme.typography.titleSmall)
             AccountSelector(selected = account, onSelect = { account = it })
@@ -385,4 +381,13 @@ private fun RoundStep(icon: androidx.compose.ui.graphics.vector.ImageVector, onC
     ) {
         Icon(icon, contentDescription = null, tint = Morado)
     }
+}
+
+/** Categoría para los pagos fijos marcados en el cuestionario. */
+private fun quizCategory(name: String): String = when (name) {
+    "Alquiler" -> "Alquiler"
+    "Luz", "Agua", "Internet", "Celular" -> "Servicios"
+    "Streaming", "Gimnasio" -> "Entretenimiento"
+    "Préstamo" -> "Casa y familia"
+    else -> Categories.OTROS_GASTOS
 }

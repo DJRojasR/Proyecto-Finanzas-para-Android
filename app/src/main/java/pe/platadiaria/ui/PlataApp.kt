@@ -78,7 +78,7 @@ import pe.platadiaria.ui.screens.BalancesSheet
 import pe.platadiaria.ui.screens.GoalsScreen
 import pe.platadiaria.ui.screens.HistoryScreen
 import pe.platadiaria.ui.screens.HomeScreen
-import pe.platadiaria.ui.screens.OnboardingScreen
+import pe.platadiaria.ui.screens.QuizScreen
 import pe.platadiaria.ui.screens.QuickAddSheet
 import pe.platadiaria.ui.screens.RoadmapScreen
 import pe.platadiaria.ui.screens.ScheduleSheet
@@ -119,6 +119,8 @@ class Nav(
     val toast: (String) -> Unit,
     /** Abre Metas directamente en la pestaña "Pagos fijos". */
     val openPayments: () -> Unit = {},
+    /** Vuelve a abrir el cuestionario (desde Ajustes). */
+    val openQuiz: () -> Unit = {},
 )
 
 @Composable
@@ -142,7 +144,12 @@ fun PlataApp(vm: FinanzasViewModel = viewModel()) {
         if (revealApp || !showIntro) {
             val profile = settings.profile
             if (profile == null) {
-                OnboardingScreen(onFinish = vm::completeOnboarding)
+                QuizScreen(
+                    initial = settings.quizAnswers,
+                    editing = false,
+                    onFinish = vm::applyQuiz,
+                    onClose = null,
+                )
             } else {
                 MainShell(vm)
             }
@@ -171,6 +178,7 @@ private fun MainShellContent(vm: FinanzasViewModel) {
     var quickAdd by remember { mutableStateOf<QuickAddRequest?>(null) }
     var sheet by remember { mutableStateOf<SheetKind?>(null) }
     var goalsTab by rememberSaveable { mutableIntStateOf(0) }
+    var quizOpen by rememberSaveable { mutableStateOf(false) }
 
     // Aviso flotante
     var toastText by remember { mutableStateOf("") }
@@ -193,6 +201,7 @@ private fun MainShellContent(vm: FinanzasViewModel) {
         back = { screen = lastTab },
         toast = { msg -> toastText = msg; toastId++ },
         openPayments = { goalsTab = 1; lastTab = Screen.METAS; screen = Screen.METAS },
+        openQuiz = { quizOpen = true },
     )
 
     BackHandler(enabled = screen != Screen.INICIO) {
@@ -240,6 +249,26 @@ private fun MainShellContent(vm: FinanzasViewModel) {
             modifier = Modifier.align(Alignment.TopCenter),
         ) {
             Toast(toastText)
+        }
+
+        // Cuestionario abierto desde Ajustes (pantalla completa, entra desde abajo)
+        AnimatedVisibility(
+            visible = quizOpen,
+            enter = slideInVertically(tween(350)) { it } + fadeIn(),
+            exit = slideOutVertically(tween(300)) { it } + fadeOut(),
+        ) {
+            val settingsNow by vm.settings.collectAsState()
+            BackHandler { quizOpen = false }
+            QuizScreen(
+                initial = settingsNow.quizAnswers,
+                editing = true,
+                onFinish = { answers ->
+                    vm.applyQuiz(answers)
+                    quizOpen = false
+                    nav.toast("Listo, adapté la app a tus respuestas ✨")
+                },
+                onClose = { quizOpen = false },
+            )
         }
     }
 

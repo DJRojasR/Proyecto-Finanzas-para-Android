@@ -59,6 +59,7 @@ import pe.platadiaria.data.AccountKind
 import pe.platadiaria.domain.AccountCatalog
 import pe.platadiaria.domain.AccountPreset
 import pe.platadiaria.domain.Money
+import pe.platadiaria.ui.DayOfMonthPicker
 import pe.platadiaria.ui.FinanzasViewModel
 import pe.platadiaria.ui.IconTile
 import pe.platadiaria.ui.MoneyField
@@ -350,14 +351,11 @@ private fun AccountForm(
         Box(Modifier.entrance(enter, 3)) {
             MoneyField(value = limit, onValueChange = { limit = it }, label = "Línea de crédito (opcional)")
         }
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.entrance(enter, 4)) {
-            Column(Modifier.weight(1f)) {
-                Text("¿Qué día pagas la tarjeta?", style = MaterialTheme.typography.titleSmall)
-                Text("Te avisamos unos días antes.", style = MaterialTheme.typography.bodySmall)
-            }
-            MiniStep(Icons.Rounded.Remove) { payDay = (payDay - 1).coerceAtLeast(1) }
-            Text("Día $payDay", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 12.dp))
-            MiniStep(Icons.Rounded.Add) { payDay = (payDay + 1).coerceAtMost(31) }
+        Column(Modifier.entrance(enter, 4)) {
+            Text("¿Qué día pagas la tarjeta cada mes?", style = MaterialTheme.typography.titleSmall)
+            Text("Te avisamos unos días antes.", style = MaterialTheme.typography.bodySmall)
+            Spacer(Modifier.height(8.dp))
+            DayOfMonthPicker(day = payDay, onDay = { payDay = it })
         }
         Text(
             "Lo que compres con la tarjeta cuenta como gasto del día, y la deuda se descuenta de lo que tienes. " +

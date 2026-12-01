@@ -1,4 +1,4 @@
-# Plata Diaria · Beta 0.8
+# Plata Diaria · Beta 0.9
 
 App Android (Kotlin + Jetpack Compose) que te dice **cuánto puedes gastar hoy** sin quedarte en cero antes de tu próxima plata.
 
@@ -8,7 +8,14 @@ App Android (Kotlin + Jetpack Compose) que te dice **cuánto puedes gastar hoy**
 
 > Desde la 0.6 los datos **se conservan** al actualizar. Cada cambio de tablas en `data/` necesita una `Migration` en `AppDatabase.kt` (ver `MIGRATION_2_3`).
 
-## Al entrar: bienvenida en pasos cortos
+## Al entrar: cuestionario interactivo (0.9)
+`ui/screens/QuizScreen.kt` + preguntas en `domain/Questionnaire.kt`. Casi todo con botones; cada perfil tiene sus preguntas:
+- **Estudiante**: de dónde sale tu plata, cada cuánto y cuánto, días de clase, cómo vas, dónde almuerzas, en qué gastas, para qué ahorrar.
+- **Trabajador**: cada cuánto y cuánto te pagan, grati/CTS, días de trabajo, transporte, almuerzo, pagos fijos, tarjeta de crédito, ahorros.
+- **Independiente**: cómo ganas, si tus ingresos son parejos, cuánto en un mes normal, dónde trabajas, almuerzo, gastos, colchón.
+Al final muestra un resumen y configura: calendario, plan diario, meta, fondo de emergencia, tarjeta, orden de categorías. Se puede rehacer en Ajustes.
+
+## (Antes) bienvenida en pasos cortos
 1. **¿Cómo te llamas?** (se usa en el saludo; se cambia en Ajustes)
 2. **¿Cómo recibes tu dinero?**
 3. Solo si tiene sueldo fijo: **¿cuánto recibes y cuándo te pagan?** (opcional). El día de pago, Inicio muestra una tarjeta para registrar el sueldo con un toque.

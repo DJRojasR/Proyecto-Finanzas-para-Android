@@ -47,6 +47,11 @@ data class SettingsState(
     val notifPayments: Boolean = true,
     /** Ya se pidió el permiso de notificaciones (para no insistir). */
     val notifAsked: Boolean = false,
+    /** Respuestas del cuestionario (para volver a responderlo con todo marcado). */
+    val quizAnswers: Map<String, String> = emptyMap(),
+    /** Categorías que eligió como "donde más gasta" / "de dónde sale su plata": se muestran primero. */
+    val expenseOrder: List<String> = emptyList(),
+    val incomeOrder: List<String> = emptyList(),
 ) {
     val setupDone: Boolean get() = profile != null
 }

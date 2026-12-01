@@ -86,6 +86,7 @@ val doneInThisVersion = listOf(
     "Gratificación y CTS: aviso, registro y reparto; fondo de emergencia opcional (0.7)",
     "Mi plan de gastos: cuánto gastas al día, semana o mes en cada cosa (0.8)",
     "Notificaciones: mañana, noche, pagos por vencer, gratificación y CTS (0.8)",
+    "Cuestionario interactivo por perfil (estudiante, trabajador, independiente) que arma la app (0.9)",
 )
 
 val roadmap = listOf(

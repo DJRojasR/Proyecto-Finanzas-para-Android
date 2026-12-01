@@ -30,6 +30,7 @@ import pe.platadiaria.domain.GoalProgress
 import pe.platadiaria.domain.Money
 import pe.platadiaria.domain.ParsedMovement
 import pe.platadiaria.domain.PlanItem
+import pe.platadiaria.domain.Questionnaire
 import pe.platadiaria.domain.SpendingPlan
 import pe.platadiaria.notify.NotifScheduler
 import pe.platadiaria.domain.Recurring
@@ -92,6 +93,47 @@ class FinanzasViewModel(app: Application) : AndroidViewModel(app) {
     fun setProfile(p: Profile) = settingsRepo.setProfile(p)
     fun setName(name: String) = settingsRepo.setName(name)
     fun setSalary(cents: Long) = settingsRepo.setSalary(cents)
+
+    /**
+     * Aplica el cuestionario (primera vez o al volver a responderlo desde Ajustes).
+     * No borra nada: actualiza perfil, calendario y orden de categorías; suma al plan;
+     * crea la meta, el fondo de emergencia o la tarjeta solo si no existían.
+     */
+    fun applyQuiz(answers: Map<String, String>) {
+        val r = Questionnaire.build(answers)
+        settingsRepo.completeOnboarding(r.name, r.profile, r.incomeCents, r.scheduleType to r.scheduleValue)
+        settingsRepo.setQuiz(answers, r.expenseOrder, r.incomeOrder)
+        val monthly = Calculator.monthlySalary(settings.value)
+        if (r.profile == Profile.SUELDO) {
+            settingsRepo.setExtras(
+                r.gratiOn, Extras.suggestedAmount(ExtraKind.GRATIFICACION, monthly),
+                r.ctsOn, Extras.suggestedAmount(ExtraKind.CTS, monthly),
+            )
+        }
+        if (r.plan.isNotEmpty()) {
+            val keep = settings.value.plan.filter { old -> r.plan.none { it.category == old.category } }
+            settingsRepo.setPlan(keep + r.plan)
+        }
+        val existingGoals = goalList.value
+        r.goal?.let { g ->
+            if (existingGoals.none { it.iconKey == g.iconKey }) createGoal(g.name, g.iconKey, g.targetCents, null)
+        }
+        if (r.emergency && existingGoals.none { it.iconKey == "emergencia" }) {
+            val planMonthly = SpendingPlan.monthlyTotal(settings.value.plan) + Recurring.monthlyTotal(recurring.value)
+            val estimate = when {
+                planMonthly > 0 -> planMonthly
+                monthly > 0 -> monthly * 8 / 10
+                else -> 50_000L
+            }
+            createEmergencyFund(Calculator.emergencyTarget(estimate, r.emergencyMonths))
+        }
+        r.cardPreset?.let { key ->
+            if (accounts.value.none { it.kind == AccountKind.CREDIT && it.presetKey == key }) {
+                val bank = pe.platadiaria.domain.AccountCatalog.find(key)?.name
+                addAccount(if (bank != null) "Tarjeta $bank" else "Tarjeta de crédito", AccountKind.CREDIT, key, 0L, null, 5)
+            }
+        }
+    }
 
     fun completeOnboarding(r: OnboardingResult) {
         settingsRepo.completeOnboarding(r.name, r.profile, r.salaryCents, r.schedule)

@@ -49,7 +49,8 @@ import pe.platadiaria.data.ScheduleType
 import pe.platadiaria.domain.Calculator
 import pe.platadiaria.domain.Money
 import pe.platadiaria.domain.Profiles
-import pe.platadiaria.ui.DateButton
+import pe.platadiaria.ui.DayOfMonthPicker
+import pe.platadiaria.ui.MonthCalendar
 import pe.platadiaria.ui.FinanzasViewModel
 import pe.platadiaria.ui.MoneyField
 import pe.platadiaria.ui.PrimaryButton
@@ -216,25 +217,18 @@ fun ScheduleEditor(profile: Profile, type: ScheduleType, value: Long, onChange: 
                 }
             }
             ScheduleType.MONTHLY -> {
-                Text("¿Qué día del mes?", style = MaterialTheme.typography.titleSmall)
-                val day = value.toInt().coerceIn(1, 31)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    StepperButton(Icons.Rounded.Remove) { onChange(type, (day - 1).coerceAtLeast(1).toLong()) }
-                    Text(
-                        "Día $day",
-                        style = MaterialTheme.typography.titleLarge,
-                        modifier = Modifier.padding(horizontal = 20.dp),
-                    )
-                    StepperButton(Icons.Rounded.Add) { onChange(type, (day + 1).coerceAtMost(31).toLong()) }
-                }
-                if (day >= 29) Text("Si el mes es más corto, se usa el último día.", style = MaterialTheme.typography.bodySmall)
+                Text("Toca el día del mes en que te llega", style = MaterialTheme.typography.titleSmall)
+                DayOfMonthPicker(day = value.toInt().coerceIn(1, 31), onDay = { onChange(type, it.toLong()) })
             }
             ScheduleType.DATE -> {
-                DateButton(
-                    date = if (value > 0) LocalDate.ofEpochDay(value) else null,
-                    placeholder = "Elegir fecha",
-                    allowClear = false,
-                    onDateChange = { d -> if (d != null) onChange(type, d.toEpochDay()) },
+                Text("Toca la fecha en el calendario", style = MaterialTheme.typography.titleSmall)
+                val selected = if (value > 0) LocalDate.ofEpochDay(value) else null
+                MonthCalendar(
+                    initialMonth = java.time.YearMonth.from(selected?.takeIf { it.isAfter(today) } ?: today),
+                    minMonth = java.time.YearMonth.from(today),
+                    isSelected = { it == selected },
+                    isEnabled = { it.isAfter(today) },
+                    onPick = { onChange(type, it.toEpochDay()) },
                 )
             }
             else -> Unit

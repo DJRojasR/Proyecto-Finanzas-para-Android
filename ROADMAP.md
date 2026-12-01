@@ -46,6 +46,10 @@
 - [x] Notificaciones: mañana, noche, pagos por vencer, gratificación/CTS
 - [x] Categoría Viajes
 
+## ✅ Listo en 0.9
+- [x] Cuestionario interactivo por perfil que arma la app; se rehace desde Ajustes
+- [x] Encabezado de Inicio más limpio
+
 ## ⭐ Versión 2: más para quien tiene sueldo fijo
 - [ ] Compras en cuotas con tarjeta
 - [ ] Fecha de cierre de la tarjeta (estado de cuenta)

@@ -98,7 +98,7 @@ fun PlanSheet(vm: FinanzasViewModel, onDismiss: () -> Unit, onSaved: (String) ->
     val enter = rememberEntranceState()
 
     // Categorías del perfil + Viajes; las demás se pueden sumar con "Agregar otra".
-    val main = (Profiles.expenseGrid(profile).filter { it != Categories.OTROS_GASTOS } + "Viajes").distinct()
+    val main = (Profiles.expenseGrid(profile, settings.expenseOrder).filter { it != Categories.OTROS_GASTOS } + "Viajes").distinct()
     val extraCats = Categories.expenseNames.filter { it !in main }
 
     val drafts = remember {
@@ -119,7 +119,7 @@ fun PlanSheet(vm: FinanzasViewModel, onDismiss: () -> Unit, onSaved: (String) ->
     // Lo que recibe al mes (aprox.): sueldo, o lo que recibió el mes pasado, o este mes.
     val today = LocalDate.now()
     val income = remember(movements, settings.salaryCents) {
-        val salary = if (profile == Profile.SUELDO) Calculator.monthlySalary(settings) else 0L
+        val salary = Calculator.monthlySalary(settings)
         if (salary > 0) salary
         else Calculator.month(movements, today.minusMonths(1), today).incomeCents
             .takeIf { it > 0 } ?: Calculator.month(movements, today, today).incomeCents

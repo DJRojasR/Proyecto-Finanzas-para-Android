@@ -252,6 +252,8 @@ fun QuickAddSheet(
                     Step.CATEGORY -> CategoryStep(
                         type = type,
                         profile = profile,
+                        expenseOrder = settings.expenseOrder,
+                        incomeOrder = settings.incomeOrder,
                         selected = category,
                         canGoBack = startedAtType,
                         onBack = { step = Step.TYPE },
@@ -425,13 +427,15 @@ private fun TypeCard(
 private fun CategoryStep(
     type: MovementType,
     profile: Profile,
+    expenseOrder: List<String>,
+    incomeOrder: List<String>,
     selected: String?,
     canGoBack: Boolean,
     onBack: () -> Unit,
     onPick: (String) -> Unit,
 ) {
     val enter = rememberEntranceState()
-    val main = if (type == MovementType.INGRESO) Profiles.incomeGrid(profile) else Profiles.expenseGrid(profile)
+    val main = if (type == MovementType.INGRESO) Profiles.incomeGrid(profile, incomeOrder) else Profiles.expenseGrid(profile, expenseOrder)
     // Primero las del perfil; luego el resto de categorías del mismo tipo.
     val others = Categories.namesFor(type).filter { it !in main }
     val all = main + others

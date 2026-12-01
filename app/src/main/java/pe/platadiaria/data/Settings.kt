@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import pe.platadiaria.domain.PlanItem
 import pe.platadiaria.domain.Profiles
+import pe.platadiaria.domain.Questionnaire
 import pe.platadiaria.domain.SpendingPlan
 
 class SettingsRepository(context: Context) {
@@ -44,7 +45,16 @@ class SettingsRepository(context: Context) {
         nightHour = sp.getInt(K_N_NIGHT_H, 21),
         notifPayments = sp.getBoolean(K_N_PAY, true),
         notifAsked = sp.getBoolean(K_N_ASKED, false),
+        quizAnswers = Questionnaire.decode(sp.getString(K_QUIZ, "") ?: ""),
+        expenseOrder = (sp.getString(K_EXP_ORDER, "") ?: "").split(",").filter { it.isNotBlank() },
+        incomeOrder = (sp.getString(K_INC_ORDER, "") ?: "").split(",").filter { it.isNotBlank() },
     )
+
+    fun setQuiz(answers: Map<String, String>, expenseOrder: List<String>, incomeOrder: List<String>) = edit {
+        putString(K_QUIZ, Questionnaire.encode(answers))
+        putString(K_EXP_ORDER, expenseOrder.joinToString(","))
+        putString(K_INC_ORDER, incomeOrder.joinToString(","))
+    }
 
     fun setPlan(items: List<PlanItem>) = edit { putString(K_PLAN, SpendingPlan.encode(items)) }
 
@@ -175,6 +185,9 @@ class SettingsRepository(context: Context) {
         const val K_EXTRAS_DONE = "extras_done"
         const val K_EMERGENCY_DISMISSED = "emergency_dismissed"
         const val K_PLAN = "spending_plan"
+        const val K_QUIZ = "quiz_answers"
+        const val K_EXP_ORDER = "expense_order"
+        const val K_INC_ORDER = "income_order"
         const val K_N_MORNING = "notif_morning"
         const val K_N_MORNING_H = "notif_morning_hour"
         const val K_N_NIGHT = "notif_night"
