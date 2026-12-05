@@ -5,10 +5,8 @@ import android.content.SharedPreferences
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import pe.platadiaria.domain.PlanItem
 import pe.platadiaria.domain.Profiles
 import pe.platadiaria.domain.Questionnaire
-import pe.platadiaria.domain.SpendingPlan
 
 class SettingsRepository(context: Context) {
     private val sp: SharedPreferences =
@@ -38,7 +36,6 @@ class SettingsRepository(context: Context) {
         ctsCents = sp.getLong(K_CTS, 0L),
         extrasDone = sp.getStringSet(K_EXTRAS_DONE, emptySet())?.toSet() ?: emptySet(),
         emergencyDismissed = sp.getBoolean(K_EMERGENCY_DISMISSED, false),
-        plan = SpendingPlan.decode(sp.getString(K_PLAN, "") ?: ""),
         notifMorning = sp.getBoolean(K_N_MORNING, true),
         morningHour = sp.getInt(K_N_MORNING_H, 8),
         notifNight = sp.getBoolean(K_N_NIGHT, true),
@@ -48,6 +45,10 @@ class SettingsRepository(context: Context) {
         quizAnswers = Questionnaire.decode(sp.getString(K_QUIZ, "") ?: ""),
         expenseOrder = (sp.getString(K_EXP_ORDER, "") ?: "").split(",").filter { it.isNotBlank() },
         incomeOrder = (sp.getString(K_INC_ORDER, "") ?: "").split(",").filter { it.isNotBlank() },
+        currentStreak = sp.getInt(K_STREAK, 0),
+        lastClosedMonth = sp.getInt(K_LAST_CLOSED, 0),
+        surplusSplitPreference = sp.getString(K_SURPLUS_PREF, null),
+        streakFreezesAvailable = sp.getInt(K_STREAK_FREEZES, 0),
     )
 
     fun setQuiz(answers: Map<String, String>, expenseOrder: List<String>, incomeOrder: List<String>) = edit {
@@ -55,8 +56,6 @@ class SettingsRepository(context: Context) {
         putString(K_EXP_ORDER, expenseOrder.joinToString(","))
         putString(K_INC_ORDER, incomeOrder.joinToString(","))
     }
-
-    fun setPlan(items: List<PlanItem>) = edit { putString(K_PLAN, SpendingPlan.encode(items)) }
 
     fun setNotifications(morning: Boolean, morningHour: Int, night: Boolean, nightHour: Int, payments: Boolean) = edit {
         putBoolean(K_N_MORNING, morning)
@@ -89,6 +88,17 @@ class SettingsRepository(context: Context) {
     fun markExtraDone(key: String) = edit { putStringSet(K_EXTRAS_DONE, _state.value.extrasDone + key) }
 
     fun dismissEmergency() = edit { putBoolean(K_EMERGENCY_DISMISSED, true) }
+
+    fun setStreak(streak: Int) = edit { putInt(K_STREAK, streak) }
+
+    fun setLastClosedMonth(yyyymm: Int) = edit { putInt(K_LAST_CLOSED, yyyymm) }
+
+    /** Null = volver a preguntar siempre en el próximo cierre de mes (ver [PeriodCloseSheet]). */
+    fun setSurplusSplitPreference(pref: String?) = edit {
+        if (pref == null) remove(K_SURPLUS_PREF) else putString(K_SURPLUS_PREF, pref)
+    }
+
+    fun setStreakFreezes(count: Int) = edit { putInt(K_STREAK_FREEZES, count.coerceIn(0, 2)) }
 
     private fun edit(block: SharedPreferences.Editor.() -> Unit) {
         sp.edit().apply(block).apply()
@@ -184,7 +194,6 @@ class SettingsRepository(context: Context) {
         const val K_CTS = "cts_cents"
         const val K_EXTRAS_DONE = "extras_done"
         const val K_EMERGENCY_DISMISSED = "emergency_dismissed"
-        const val K_PLAN = "spending_plan"
         const val K_QUIZ = "quiz_answers"
         const val K_EXP_ORDER = "expense_order"
         const val K_INC_ORDER = "income_order"
@@ -194,6 +203,10 @@ class SettingsRepository(context: Context) {
         const val K_N_NIGHT_H = "notif_night_hour"
         const val K_N_PAY = "notif_payments"
         const val K_N_ASKED = "notif_asked"
+        const val K_STREAK = "envelope_streak"
+        const val K_LAST_CLOSED = "envelope_last_closed_month"
+        const val K_SURPLUS_PREF = "surplus_split_preference"
+        const val K_STREAK_FREEZES = "streak_freezes_available"
         const val IDEA_SEPARATOR = "\n"
     }
 }

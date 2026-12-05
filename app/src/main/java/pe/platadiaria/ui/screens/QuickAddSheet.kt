@@ -31,6 +31,7 @@ import java.time.ZoneOffset
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -60,6 +61,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -82,6 +84,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import pe.platadiaria.data.AccountKind
+import pe.platadiaria.data.IncomeSource
 import pe.platadiaria.data.Movement
 import pe.platadiaria.data.MovementType
 import pe.platadiaria.data.Profile
@@ -129,6 +132,7 @@ fun QuickAddSheet(
     onSaved: (String) -> Unit = {},
 ) {
     val settings by vm.settings.collectAsState()
+    val incomeSources by vm.incomeSources.collectAsState()
     val profile = settings.profile ?: Profile.ESTUDIANTE
     val editing = request.editing
     val isGoalMovement = editing != null && (editing.type == MovementType.AHORRO || editing.type == MovementType.RETIRO)
@@ -171,6 +175,8 @@ fun QuickAddSheet(
         mutableStateOf(editing?.accountId ?: vm.defaultAccountId(if (isTransfer) AccountKind.BANK else AccountKind.CASH))
     }
     var note by remember { mutableStateOf(editing?.let { e -> e.description.takeIf { it != e.category } } ?: "") }
+    var sourceId by remember { mutableStateOf(editing?.incomeSourceId) }
+    var occasional by remember { mutableStateOf(editing?.let { !it.settled } ?: false) }
     var askDelete by remember { mutableStateOf(false) }
 
     ModalBottomSheet(
@@ -277,10 +283,16 @@ fun QuickAddSheet(
                         onNote = { note = it },
                         date = date,
                         onDate = { date = it },
+                        incomeSources = incomeSources,
+                        sourceId = sourceId,
+                        onSource = { sourceId = it },
+                        occasional = occasional,
+                        onOccasional = { occasional = it },
                         onDelete = { askDelete = true },
                         onSave = {
                             val cents = Money.parseCents(amount) ?: 0L
                             val cat = category ?: Categories.defaultFor(type)
+                            val isIncomeNow = type == MovementType.INGRESO
                             if (editing != null) {
                                 vm.updateMovement(
                                     editing.copy(
@@ -290,6 +302,8 @@ fun QuickAddSheet(
                                         description = note.trim().ifBlank { cat },
                                         accountId = account,
                                         timestamp = timestampFor(),
+                                        incomeSourceId = if (isIncomeNow) sourceId else null,
+                                        settled = !(isIncomeNow && occasional),
                                     ),
                                 )
                                 onSaved("Cambios guardados")
@@ -301,11 +315,16 @@ fun QuickAddSheet(
                                 val alert = if (type == MovementType.GASTO) {
                                     Calculator.budgetAlert(vm.settings.value.budgets, cat, spentBefore, cents)
                                 } else null
-                                vm.addMovement(type, cents, cat, note, account, timestampFor())
+                                vm.addMovement(
+                                    type, cents, cat, note, account, timestampFor(),
+                                    incomeSourceId = if (isIncomeNow) sourceId else null,
+                                    settled = !(isIncomeNow && occasional),
+                                )
                                 onSaved(
                                     when {
                                         alert != null -> alert
                                         date != today -> "${if (type == MovementType.INGRESO) "Ingreso" else "Gasto"} guardado en ${date.corto().lowercase()}"
+                                        isIncomeNow && occasional -> "Ingreso guardado como ocasional · +${Money.short(cents)} 🎉"
                                         type == MovementType.INGRESO -> "Ingreso guardado · +${Money.short(cents)} 🎉"
                                         remaining - cents >= 0 -> "Gasto guardado · te quedan ${Money.short(remaining - cents)} hoy"
                                         else -> "Gasto guardado · hoy te pasaste ${Money.short(cents - remaining)}"
@@ -515,6 +534,11 @@ private fun AmountStep(
     onNote: (String) -> Unit,
     date: LocalDate,
     onDate: (LocalDate) -> Unit,
+    incomeSources: List<IncomeSource>,
+    sourceId: Long?,
+    onSource: (Long?) -> Unit,
+    occasional: Boolean,
+    onOccasional: (Boolean) -> Unit,
     onDelete: () -> Unit,
     onSave: () -> Unit,
 ) {
@@ -594,6 +618,33 @@ private fun AmountStep(
     Column(Modifier.entrance(enter, 2), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(if (isIncome) "¿A dónde entró?" else "¿Con qué pagaste?", style = MaterialTheme.typography.titleSmall)
         AccountSelector(selected = account, onSelect = onAccount)
+    }
+
+    if (isIncome) {
+        Column(Modifier.entrance(enter, 2), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("¿De qué fuente vino?", style = MaterialTheme.typography.titleSmall)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SelectChip("Sin fuente", selected = sourceId == null, onClick = { onSource(null) })
+                incomeSources.forEach { s -> SelectChip(s.name, selected = s.id == sourceId, onClick = { onSource(s.id) }) }
+            }
+        }
+        if (Categories.isOccasionalIncome(category)) {
+            Row(
+                Modifier
+                    .entrance(enter, 2)
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(VerdeSuave)
+                    .padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("Ingreso ocasional", style = MaterialTheme.typography.titleSmall)
+                    Text("No lo asignes a mis sobres todavía, yo decido después", style = MaterialTheme.typography.bodySmall)
+                }
+                Switch(checked = occasional, onCheckedChange = onOccasional)
+            }
+        }
     }
 
     Column(Modifier.entrance(enter, 3), verticalArrangement = Arrangement.spacedBy(10.dp)) {

@@ -50,6 +50,28 @@
 - [x] Cuestionario interactivo por perfil que arma la app; se rehace desde Ajustes
 - [x] Encabezado de Inicio más limpio
 
+## 🔄 Pivote 2.0: sobres sin monto diario (en curso)
+Idea nueva: dejar de decir "hoy puedes gastar S/ X" y en su lugar repartir el ingreso en sobres por categoría; el sobrante de una categoría tapa el hueco de otra (nunca se usa el ahorro/meta para eso); al cerrar el periodo se ve el sobrante total y el usuario decide a dónde va. Ver detalle y estado real del código en el README, sección "Rediseño 2.0".
+- [x] Sobres por categoría y mes (`domain/Envelopes.kt`, `CategoryAllocation`)
+- [x] Cubrir un sobre en rojo con el sobrante de otro, a mano (`EnvelopeAdjustment`, `EnvelopesScreen.kt`)
+- [x] Fuentes de ingreso diferenciadas, con su propia frecuencia (`IncomeSource`, `IncomeSourcesScreen.kt`)
+- [x] Racha de meses y registro de cierre de mes (`MonthClose`, `currentStreak`)
+- [x] Onboarding: registrar también el ahorro que ya tienes (pregunta "¿cuánto tienes ahorrado ya?" → meta implícita "Ahorro general")
+- [x] Quitar los montos predeterminados del cuestionario — reemplazado por un paso (`QType.BUDGET`) donde el usuario escribe el monto que asigna a cada categoría
+- [x] Quitar "Hoy puedes gastar S/ X" de Inicio y de las notificaciones; ahora muestran el estado de los sobres
+- [x] Al cerrar el periodo, preguntar a dónde va el sobrante/déficit (Ahorro / una Meta / dividir) en vez de mandarlo automático a un "Fondo de emergencia" fijo (`PeriodCloseSheet.kt`)
+- [x] Guardar una preferencia de reparto por defecto para no preguntar cada vez (`surplusSplitPreference`)
+- [x] Avatar que sube una escalera según el % ahorrado de cada Meta (`ui/GoalStairsAvatar.kt`)
+- [x] Racha con "congelamiento" (como Duolingo): cada 3 periodos seguidos en positivo se gana 1 congelamiento (tope 2); se gasta uno antes de resetear la racha a 0
+- [ ] Decidir si el cierre de periodo sigue el mes calendario o el ciclo de pago del usuario (semanal/quincenal) — sigue sin resolver, hoy el cierre siempre es por mes calendario
+- [ ] Arreglar el test `app/src/test/java/pe/platadiaria/domain/QuickParserTest.kt` (`cuestionario()`): quedó esperando los montos adivinados viejos y claves de pregunta que ya no existen; compila pero falla al correrlo
+- [ ] Revisar y confirmar reglas inventadas durante la implementación (el dueño no las había definido exactas):
+  - Regla de congelamientos: "cada 3 meses positivos seguidos = +1, tope 2"
+  - Qué pasa al elegir "dividir" sin una meta específica (hoy cae a la meta más reciente creada, o todo a Ahorro general si no hay ninguna)
+  - La meta "Ahorro general" nace con `targetCents` igual al monto inicial (o sea, "al 100%") — revisar si se prefiere otro criterio
+- [ ] Enlace "Ver todos tus sobres" en Inicio abre Metas pero no necesariamente la pestaña "Sobres" exacta (falta un `openEnvelopes` en `Nav`, similar a `openPayments`)
+- [ ] El sheet de cierre de periodo pendiente no tiene "recuérdamelo después": si se cierra sin elegir, vuelve a aparecer la próxima vez que se abra la app
+
 ## ⭐ Versión 2: más para quien tiene sueldo fijo
 - [ ] Compras en cuotas con tarjeta
 - [ ] Fecha de cierre de la tarjeta (estado de cuenta)

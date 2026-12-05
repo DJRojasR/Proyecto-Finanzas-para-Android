@@ -78,6 +78,7 @@ import pe.platadiaria.ui.screens.BalancesSheet
 import pe.platadiaria.ui.screens.GoalsScreen
 import pe.platadiaria.ui.screens.HistoryScreen
 import pe.platadiaria.ui.screens.HomeScreen
+import pe.platadiaria.ui.screens.PeriodCloseSheet
 import pe.platadiaria.ui.screens.QuizScreen
 import pe.platadiaria.ui.screens.QuickAddSheet
 import pe.platadiaria.ui.screens.RoadmapScreen
@@ -107,7 +108,7 @@ data class QuickAddRequest(
     val presetCents: Long? = null,
 )
 
-enum class SheetKind { BALANCES, SCHEDULE, ACCOUNTS, PLAN }
+enum class SheetKind { BALANCES, SCHEDULE, ACCOUNTS }
 
 /** Acciones de navegación que reciben las pantallas. */
 class Nav(
@@ -279,8 +280,22 @@ private fun MainShellContent(vm: FinanzasViewModel) {
         SheetKind.BALANCES -> BalancesSheet(vm = vm, onDismiss = { sheet = null }, onManage = { sheet = SheetKind.ACCOUNTS })
         SheetKind.SCHEDULE -> ScheduleSheet(vm = vm, onDismiss = { sheet = null })
         SheetKind.ACCOUNTS -> pe.platadiaria.ui.screens.AccountsSheet(vm = vm, onDismiss = { sheet = null }, onToast = nav.toast)
-        SheetKind.PLAN -> pe.platadiaria.ui.screens.PlanSheet(vm = vm, onDismiss = { sheet = null }, onSaved = nav.toast)
         null -> Unit
+    }
+
+    // Cierre de mes sin resolver: el usuario decide a dónde va el sobrante/déficit (de uno en uno).
+    val pendingCloses by vm.pendingCloses.collectAsState()
+    val goalsForClose by vm.goals.collectAsState()
+    pendingCloses.firstOrNull()?.let { close ->
+        PeriodCloseSheet(
+            close = close,
+            goals = goalsForClose,
+            onDismiss = { /* vuelve a aparecer al reabrir la app hasta que se resuelva */ },
+            onConfirm = { destino, guardar ->
+                vm.resolvePendingClose(close.yyyymm, destino, guardar)
+                nav.toast("Listo, quedó resuelto el cierre de mes")
+            },
+        )
     }
 }
 

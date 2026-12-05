@@ -22,13 +22,15 @@ import kotlinx.coroutines.flow.first
 import pe.platadiaria.MainActivity
 import pe.platadiaria.R
 import pe.platadiaria.data.AppDatabase
+import pe.platadiaria.data.MovementType
 import pe.platadiaria.data.SettingsRepository
 import pe.platadiaria.data.SettingsState
 import pe.platadiaria.domain.Calculator
+import pe.platadiaria.domain.Categories
+import pe.platadiaria.domain.Envelopes
 import pe.platadiaria.domain.Extras
 import pe.platadiaria.domain.Money
 import pe.platadiaria.domain.Recurring
-import pe.platadiaria.domain.SpendingPlan
 import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -102,16 +104,26 @@ object Notifier {
         val today = LocalDate.now()
         val dash = Calculator.dashboard(accounts, movements, settings, today, recurring = recurring)
         val name = settings.userName.trim().ifBlank { null }
+        val allocations = db.categoryAllocationDao().observeAll().first()
+        val adjustments = db.envelopeAdjustmentDao().observeAll().first()
+        val envLines = Envelopes.lines(Envelopes.yyyymm(today), allocations, movements, adjustments)
+            .filter { it.category != Categories.SIN_ASIGNAR }
 
         if (slot == SLOT_MORNING) {
             if (settings.notifMorning) {
-                val plan = SpendingPlan.today(settings.plan, movements, today)
-                val planText = if (plan.isEmpty()) "" else
-                    "\nTu plan de hoy: " + plan.joinToString(" · ") { "${it.category.lowercase()} ${Money.short(it.plannedCents)}" }
+                val totalAvailable = envLines.sumOf { it.availableCents }
+                val over = envLines.filter { it.over }
+                val mainText = if (totalAvailable < 0) {
+                    "Te pasaste ${Money.short(-totalAvailable)} en tus sobres de este mes."
+                } else {
+                    "Tienes ${Money.short(totalAvailable)} disponibles repartidos en tus categorías este mes."
+                }
+                val tightText = if (over.isEmpty()) "" else
+                    "\nSobres ajustados: " + over.joinToString(", ") { it.category.lowercase() } + "."
                 post(
                     context, ID_MORNING,
                     "Buenos días${name?.let { ", $it" } ?: ""} ☀️",
-                    "Hoy puedes gastar ${Money.short(dash.todayLimitCents)}.$planText",
+                    "$mainText$tightText",
                 )
             }
             if (settings.notifPayments) {
@@ -137,18 +149,22 @@ object Notifier {
             val start = today.atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
             val todayCount = movements.count { it.timestamp >= start }
             if (todayCount == 0) {
-                post(context, ID_NIGHT, "¿Registraste tus gastos de hoy? 💸", "Toma 10 segundos y mañana sabrás exacto cuánto puedes gastar.")
+                post(context, ID_NIGHT, "¿Registraste tus gastos de hoy? 💸", "Toma 10 segundos y lleva al día tus sobres.")
             } else {
-                val over = SpendingPlan.today(settings.plan, movements, today).filter { it.spentCents > it.plannedCents }
+                val todaySpent = movements
+                    .filter { it.type == MovementType.GASTO && it.timestamp >= start }
+                    .sumOf { it.amountCents }
+                val over = envLines.filter { it.over }
+                val totalAvailable = envLines.sumOf { it.availableCents }
                 val text = buildString {
-                    append("Hoy gastaste ${Money.short(dash.spentTodayCents)} de ${Money.short(dash.todayLimitCents)}.")
+                    append("Hoy gastaste ${Money.short(todaySpent)}.")
                     if (over.isNotEmpty()) {
-                        append(" Te pasaste en " + over.joinToString(", ") { "${it.category.lowercase()} (${Money.short(it.spentCents)} de ${Money.short(it.plannedCents)})" } + ".")
-                    } else if (dash.remainingTodayCents >= 0) {
-                        append(" ¡Bien! Te quedaste dentro de lo planeado.")
+                        append(" Este mes se te pasó en " + over.joinToString(", ") { "${it.category.lowercase()} (${Money.short(it.spentCents)} de ${Money.short(it.allocatedCents)})" } + ".")
+                    } else {
+                        append(" Te quedan ${Money.short(totalAvailable)} repartidos en tus sobres este mes.")
                     }
                 }
-                post(context, ID_NIGHT, if (dash.remainingTodayCents >= 0) "Así te fue hoy 👏" else "Así te fue hoy", text)
+                post(context, ID_NIGHT, if (over.isEmpty()) "Así te fue hoy 👏" else "Así te fue hoy", text)
             }
         }
     }

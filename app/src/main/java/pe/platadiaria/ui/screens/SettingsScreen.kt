@@ -6,13 +6,11 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
-import pe.platadiaria.domain.SpendingPlan
 import pe.platadiaria.notify.Notifier
 import pe.platadiaria.ui.theme.RojoSuave
 import androidx.compose.animation.AnimatedVisibility
@@ -39,6 +37,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.CreditCard
+import androidx.compose.material.icons.rounded.SouthWest
 import androidx.compose.material3.Switch
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material3.MaterialTheme
@@ -99,6 +98,7 @@ fun SettingsScreen(vm: FinanzasViewModel, nav: Nav) {
     var salary by remember(settings.salaryCents) {
         mutableStateOf(if (settings.salaryCents > 0) Money.toInput(settings.salaryCents) else "")
     }
+    var showIncomeSources by remember { mutableStateOf(false) }
 
     Column(
         Modifier
@@ -188,23 +188,6 @@ fun SettingsScreen(vm: FinanzasViewModel, nav: Nav) {
             }
         }
 
-        // Mi plan de gastos
-        AppCard(Modifier.fillMaxWidth(), onClick = { nav.openSheet(SheetKind.PLAN) }) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconTile(Look(Icons.Rounded.EditNote, Morado), size = 44.dp)
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text("Mi plan de gastos", style = MaterialTheme.typography.titleSmall)
-                    Text(
-                        if (settings.plan.isEmpty()) "Cuánto gastas en comida, pasajes, servicios, viajes…"
-                        else "${settings.plan.size} categorías · ${soles(SpendingPlan.monthlyTotal(settings.plan))} al mes",
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
-                Text("›", style = MaterialTheme.typography.titleLarge, color = Morado)
-            }
-        }
-
         // Notificaciones
         AppCard(Modifier.fillMaxWidth()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -270,6 +253,18 @@ fun SettingsScreen(vm: FinanzasViewModel, nav: Nav) {
             }
         }
 
+        AppCard(Modifier.fillMaxWidth(), onClick = { showIncomeSources = true }) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconTile(Look(Icons.Rounded.SouthWest, Morado), size = 44.dp)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Fuentes de ingreso", style = MaterialTheme.typography.titleSmall)
+                    Text("Papá, medio tiempo, propinas… y cada cuánto llegan", style = MaterialTheme.typography.bodySmall)
+                }
+                Text("›", style = MaterialTheme.typography.titleLarge, color = Morado)
+            }
+        }
+
         AppCard(Modifier.fillMaxWidth(), onClick = { nav.openSheet(SheetKind.ACCOUNTS) }) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconTile(Look(Icons.Rounded.CreditCard, Morado), size = 44.dp)
@@ -313,6 +308,10 @@ fun SettingsScreen(vm: FinanzasViewModel, nav: Nav) {
             "Plata Diaria 0.9 beta · tus datos se guardan solo en este celular.",
             style = MaterialTheme.typography.bodySmall,
         )
+    }
+
+    if (showIncomeSources) {
+        IncomeSourcesSheet(vm = vm, onDismiss = { showIncomeSources = false })
     }
 }
 

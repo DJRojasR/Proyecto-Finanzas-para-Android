@@ -24,8 +24,6 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.platform.LocalContext
-import pe.platadiaria.domain.SpendingPlan
-import pe.platadiaria.domain.TodayPlanLine
 import pe.platadiaria.notify.Notifier
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
@@ -55,6 +53,7 @@ import pe.platadiaria.ui.activeAccounts
 import pe.platadiaria.ui.theme.Borde
 import pe.platadiaria.ui.theme.Morado
 import pe.platadiaria.ui.theme.Texto
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -77,11 +76,16 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -102,16 +106,20 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import pe.platadiaria.data.AccountIds
+import pe.platadiaria.data.Movement
 import pe.platadiaria.data.MovementType
 import pe.platadiaria.data.Profile
 import pe.platadiaria.data.SettingsState
 import pe.platadiaria.domain.Categories
 import pe.platadiaria.domain.Dashboard
+import pe.platadiaria.domain.EnvelopeLine
+import pe.platadiaria.domain.GoalProgress
 import pe.platadiaria.domain.Profiles
 import pe.platadiaria.ui.AnimatedAmountText
 import pe.platadiaria.ui.entrance
 import pe.platadiaria.ui.pressScale
 import pe.platadiaria.ui.rememberEntranceState
+import pe.platadiaria.ui.rememberGrow
 import pe.platadiaria.ui.AppCard
 import pe.platadiaria.ui.Badge
 import pe.platadiaria.ui.CircleIconButton
@@ -122,8 +130,10 @@ import pe.platadiaria.ui.ProgressBar
 import pe.platadiaria.ui.QuickAddRequest
 import pe.platadiaria.ui.Screen
 import pe.platadiaria.ui.SectionTitle
+import pe.platadiaria.ui.SelectChip
 import pe.platadiaria.ui.SheetKind
 import pe.platadiaria.ui.Styles
+import pe.platadiaria.ui.UnassignedDestination
 import pe.platadiaria.ui.corto
 import pe.platadiaria.ui.soles
 import pe.platadiaria.ui.theme.MoradoDegradado
@@ -141,6 +151,8 @@ fun HomeScreen(vm: FinanzasViewModel, nav: Nav) {
     val recurring by vm.recurring.collectAsState()
     val accounts by vm.accounts.collectAsState()
     val goals by vm.goals.collectAsState()
+    val envelopes by vm.envelopes.collectAsState()
+    val unassigned by vm.unassignedIncome.collectAsState()
     val profile = settings.profile ?: Profile.ESTUDIANTE
     var showIncome by rememberSaveable { mutableStateOf(false) }
     var planExtra by remember { mutableStateOf<ExtraKind?>(null) }
@@ -171,9 +183,31 @@ fun HomeScreen(vm: FinanzasViewModel, nav: Nav) {
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
         item { Box(Modifier.entrance(enter, 0)) { Header(settings.userName, profile, nav) } }
+        if (settings.currentStreak > 0) {
+            item {
+                Box(Modifier.entrance(enter, 1)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Badge(
+                            "🔥 Racha: ${settings.currentStreak} ${if (settings.currentStreak == 1) "mes" else "meses"}",
+                            color = Morado,
+                            background = MoradoSuave,
+                        )
+                        if (settings.streakFreezesAvailable > 0) {
+                            Badge("❄️ ${settings.streakFreezesAvailable}", color = Morado, background = MoradoSuave)
+                        }
+                    }
+                }
+            }
+        }
         item {
             Box(Modifier.entrance(enter, 1)) {
-                HeroCard(dash, profile, onScheduleClick = { nav.openSheet(SheetKind.SCHEDULE) })
+                HeroCard(
+                    dash,
+                    profile,
+                    envelopes,
+                    onScheduleClick = { nav.openSheet(SheetKind.SCHEDULE) },
+                    onSeeEnvelopes = { nav.go(Screen.METAS) },
+                )
             }
         }
 
@@ -197,7 +231,7 @@ fun HomeScreen(vm: FinanzasViewModel, nav: Nav) {
 
         val notifDone = settings.notifAsked || notifGranted
         val showSteps = !settings.firstStepsDismissed &&
-            (!settings.balancesSet || !settings.scheduleSet || settings.plan.isEmpty() || !notifDone)
+            (!settings.balancesSet || !settings.scheduleSet || !notifDone)
         if (showSteps) {
             item {
                 Box(Modifier.entrance(enter, 2)) {
@@ -211,11 +245,10 @@ fun HomeScreen(vm: FinanzasViewModel, nav: Nav) {
             }
         }
 
-        val todayPlan = SpendingPlan.today(settings.plan, movements)
-        if (todayPlan.isNotEmpty()) {
+        if (envelopes.isNotEmpty()) {
             item {
                 Box(Modifier.entrance(enter, 2)) {
-                    TodayPlanCard(todayPlan, onEdit = { nav.openSheet(SheetKind.PLAN) })
+                    EnvelopeRingsCard(envelopes, onSeeAll = { nav.go(Screen.METAS) })
                 }
             }
         }
@@ -281,6 +314,19 @@ fun HomeScreen(vm: FinanzasViewModel, nav: Nav) {
             }
         }
 
+        if (unassigned.isNotEmpty()) {
+            item {
+                Box(Modifier.entrance(enter, 4)) {
+                    UnassignedIncomeCard(
+                        items = unassigned,
+                        goals = goals,
+                        envelopeCategories = envelopes.map { it.category }.distinct(),
+                        onAssign = { m, dest -> vm.assignUnassignedIncome(m, dest) },
+                    )
+                }
+            }
+        }
+
         item {
             SectionTitle("Últimos movimientos", action = "Ver todo", onAction = { nav.go(Screen.MOVIMIENTOS) })
         }
@@ -314,6 +360,93 @@ fun HomeScreen(vm: FinanzasViewModel, nav: Nav) {
     }
 }
 
+
+@Composable
+private fun UnassignedIncomeCard(
+    items: List<Movement>,
+    goals: List<GoalProgress>,
+    envelopeCategories: List<String>,
+    onAssign: (Movement, UnassignedDestination) -> Unit,
+) {
+    var picking by remember { mutableStateOf<Movement?>(null) }
+    AppCard(Modifier.fillMaxWidth()) {
+        Text("Ingresos sin asignar", style = MaterialTheme.typography.titleMedium)
+        Text("Propinas y extras que aún no decidiste dónde van.", style = MaterialTheme.typography.bodySmall)
+        Spacer(Modifier.height(8.dp))
+        items.forEach { m ->
+            Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(m.description, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(m.category, style = MaterialTheme.typography.bodySmall, color = TextoSuave)
+                }
+                Text(soles(m.amountCents), style = MaterialTheme.typography.titleSmall, color = Verde)
+                Spacer(Modifier.width(8.dp))
+                TextButton(onClick = { picking = m }) { Text("Asignar") }
+            }
+        }
+    }
+    picking?.let { m ->
+        AssignIncomeDialog(
+            movement = m,
+            goals = goals,
+            envelopeCategories = envelopeCategories,
+            onDismiss = { picking = null },
+            onConfirm = { dest -> onAssign(m, dest); picking = null },
+        )
+    }
+}
+
+@Composable
+private fun AssignIncomeDialog(
+    movement: Movement,
+    goals: List<GoalProgress>,
+    envelopeCategories: List<String>,
+    onDismiss: () -> Unit,
+    onConfirm: (UnassignedDestination) -> Unit,
+) {
+    var mode by remember { mutableStateOf(0) } // 0 libre, 1 meta, 2 sobre
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color.White,
+        title = { Text("¿A dónde va ${soles(movement.amountCents)}?") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SelectChip("Gasto libre", selected = mode == 0, onClick = { mode = 0 })
+                    SelectChip("A una meta", selected = mode == 1, onClick = { mode = 1 })
+                    SelectChip("A un sobre", selected = mode == 2, onClick = { mode = 2 })
+                }
+                if (mode == 1) {
+                    if (goals.isEmpty()) {
+                        Text("Aún no tienes metas creadas.", style = MaterialTheme.typography.bodySmall)
+                    } else {
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            goals.forEach { g ->
+                                SelectChip(g.goal.name, selected = false, onClick = { onConfirm(UnassignedDestination.ToGoal(g.goal.id)) })
+                            }
+                        }
+                    }
+                }
+                if (mode == 2) {
+                    if (envelopeCategories.isEmpty()) {
+                        Text("Aún no tienes sobres este mes.", style = MaterialTheme.typography.bodySmall)
+                    } else {
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            envelopeCategories.forEach { c ->
+                                SelectChip(c, selected = false, onClick = { onConfirm(UnassignedDestination.ToEnvelope(c)) })
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            if (mode == 0) TextButton(onClick = { onConfirm(UnassignedDestination.FreeSpend) }) { Text("Listo") }
+            else TextButton(onClick = onDismiss) { Text("Cerrar") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
+    )
+}
 
 /**
  * Encabezado de Inicio: avatar con tu inicial, saludo según la hora, tu nombre y la fecha.
@@ -417,10 +550,102 @@ private fun Header(userName: String, profile: Profile, nav: Nav) {
     }
 }
 
+/**
+ * Resumen de sobres dentro de la tarjeta oscura: reemplaza la antigua promesa de "límite diario"
+ * por cuánto queda este mes repartido en categorías, destacando las más ajustadas.
+ */
+@Composable
+private fun EnvelopesHeroSummary(envelopes: List<EnvelopeLine>, daysLeft: Int, onSeeAll: () -> Unit) {
+    val white70 = Color.White.copy(alpha = 0.7f)
+
+    if (envelopes.isEmpty()) {
+        Text("Aún no tienes sobres este mes", color = white70, style = MaterialTheme.typography.titleMedium)
+        Spacer(Modifier.height(6.dp))
+        Text("Ponle presupuesto a tus categorías para ver cuánto te queda.", color = Color.White, style = MaterialTheme.typography.bodyMedium)
+        Spacer(Modifier.height(14.dp))
+        Row(
+            Modifier
+                .clip(RoundedCornerShape(50))
+                .background(Color.White.copy(alpha = 0.12f))
+                .clickable(onClick = onSeeAll)
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+        ) {
+            Text("Crear sobres ›", color = Color.White, style = MaterialTheme.typography.labelLarge)
+        }
+        return
+    }
+
+    val totalAllocated = envelopes.sumOf { it.allocatedCents + it.adjustInCents - it.adjustOutCents }
+    val totalSpent = envelopes.sumOf { it.spentCents }
+    val totalAvailable = totalAllocated - totalSpent
+    val over = totalAvailable < 0
+    // Las más ajustadas: primero las que ya se pasaron; si ninguna, las con menos disponible.
+    val tight = envelopes.filter { it.over }.ifEmpty { envelopes.sortedBy { it.availableCents }.take(2) }.take(3)
+
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            if (over) "Te pasaste este mes" else "Te queda este mes",
+            color = white70,
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.weight(1f),
+        )
+        Badge(
+            if (daysLeft == 1) "1 día" else "$daysLeft días",
+            color = Color.White,
+            background = NocheClaro,
+        )
+    }
+    Spacer(Modifier.height(6.dp))
+    AnimatedAmountText(
+        if (over) -totalAvailable else totalAvailable,
+        color = if (over) Color(0xFFFF8FA3) else Color.White,
+    )
+    Spacer(Modifier.height(14.dp))
+    val fraction = if (totalAllocated <= 0) (if (totalSpent > 0) 1f else 0f)
+    else (totalSpent.toFloat() / totalAllocated).coerceIn(0f, 1f)
+    ProgressBar(
+        fraction,
+        height = 14.dp,
+        track = NocheClaro,
+        brush = if (over) Brush.horizontalGradient(listOf(Color(0xFFFF6B8B), Color(0xFFE5484D))) else MoradoDegradado,
+    )
+    Spacer(Modifier.height(10.dp))
+    tight.forEach { line ->
+        Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                if (line.category == Categories.OTROS_GASTOS) "Otros" else line.category,
+                color = white70,
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                (if (line.availableCents >= 0) "+" else "") + soles(line.availableCents),
+                color = if (line.over) Color(0xFFFF8FA3) else Color.White,
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
+    }
+    Spacer(Modifier.height(4.dp))
+    Text(
+        "Ver todos tus sobres ›",
+        color = Color.White,
+        style = MaterialTheme.typography.bodySmall,
+        modifier = Modifier.clickable(onClick = onSeeAll),
+    )
+}
+
 /** Tarjeta oscura principal: la promesa de la app. */
 @Composable
-private fun HeroCard(dash: Dashboard, profile: Profile, onScheduleClick: () -> Unit) {
-    val over = dash.remainingTodayCents < 0
+private fun HeroCard(
+    dash: Dashboard,
+    profile: Profile,
+    envelopes: List<EnvelopeLine>,
+    onScheduleClick: () -> Unit,
+    onSeeEnvelopes: () -> Unit,
+) {
     val white70 = Color.White.copy(alpha = 0.7f)
     Column(
         Modifier
@@ -429,33 +654,7 @@ private fun HeroCard(dash: Dashboard, profile: Profile, onScheduleClick: () -> U
             .background(NocheDegradado)
             .padding(20.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(if (over) "Hoy te pasaste" else "Hoy puedes gastar", color = white70, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-            Badge(
-                if (dash.daysLeft == 1) "1 día" else "${dash.daysLeft} días",
-                color = Color.White,
-                background = NocheClaro,
-            )
-        }
-        Spacer(Modifier.height(6.dp))
-        AnimatedAmountText(
-            if (over) -dash.remainingTodayCents else dash.remainingTodayCents,
-            color = if (over) Color(0xFFFF8FA3) else Color.White,
-        )
-        Spacer(Modifier.height(14.dp))
-        val fraction = if (dash.todayLimitCents <= 0) (if (dash.spentTodayCents > 0) 1f else 0f)
-        else (dash.spentTodayCents.toFloat() / dash.todayLimitCents).coerceIn(0f, 1f)
-        ProgressBar(
-            fraction,
-            height = 14.dp,
-            track = NocheClaro,
-            brush = if (over) Brush.horizontalGradient(listOf(Color(0xFFFF6B8B), Color(0xFFE5484D))) else MoradoDegradado,
-        )
-        Spacer(Modifier.height(8.dp))
-        Row {
-            Text("Gastaste ${soles(dash.spentTodayCents)}", color = white70, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-            Text("Límite de hoy ${soles(dash.todayLimitCents)}", color = Color.White, style = MaterialTheme.typography.bodySmall)
-        }
+        EnvelopesHeroSummary(envelopes, dash.daysLeft, onSeeEnvelopes)
 
         Spacer(Modifier.height(16.dp))
         Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.1f)))
@@ -522,7 +721,6 @@ private fun FirstStepsCard(
         Spacer(Modifier.height(8.dp))
         StepRow("¿Cuánto tienes ahora?", "Efectivo, Yape, Plin, banco", settings.balancesSet) { nav.openSheet(SheetKind.BALANCES) }
         StepRow(Profiles.nextIncomeQuestion(profile), "Para repartir tu plata en los días que faltan", settings.scheduleSet) { nav.openSheet(SheetKind.SCHEDULE) }
-        StepRow("Arma tu plan de gastos", "Cuánto gastas en comida, pasajes, servicios…", settings.plan.isNotEmpty()) { nav.openSheet(SheetKind.PLAN) }
         StepRow("Activa los recordatorios", "Cada mañana y cada noche, un aviso cortito", notifDone, onNotif)
     }
 }
@@ -963,39 +1161,57 @@ fun dueText(status: DueStatus, due: LocalDate, today: LocalDate): String = when 
     DueStatus.MAS_ADELANTE -> "Vence el ${due.corto().lowercase()}"
 }
 
-/** "Tu plan de hoy": lo que planeaste gastar hoy por categoría vs lo que llevas. */
+/** "Tus sobres este mes": un anillo por categoría que se llena según lo gastado contra lo asignado. */
 @Composable
-private fun TodayPlanCard(lines: List<TodayPlanLine>, onEdit: () -> Unit) {
-    AppCard(Modifier.fillMaxWidth()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Tu plan de hoy", style = MaterialTheme.typography.titleMedium)
-                val planned = lines.sumOf { it.plannedCents }
-                val spent = lines.sumOf { it.spentCents }
-                Text("${soles(spent)} de ${soles(planned)}", style = MaterialTheme.typography.bodySmall)
-            }
-            TextButton(onClick = onEdit) { Text("Editar") }
+private fun EnvelopeRingsCard(lines: List<EnvelopeLine>, onSeeAll: () -> Unit) {
+    AppCard(Modifier.fillMaxWidth(), onClick = onSeeAll) {
+        Text("Tus sobres este mes", style = MaterialTheme.typography.titleMedium)
+        Text("Toca para ver el detalle en Metas", style = MaterialTheme.typography.bodySmall)
+        Spacer(Modifier.height(12.dp))
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            lines.forEach { line -> EnvelopeRing(line) }
         }
-        lines.forEach { l ->
-            val look = Styles.category(l.category)
-            val f = if (l.plannedCents > 0) l.spentCents.toFloat() / l.plannedCents else 0f
-            val color = when {
-                f > 1f -> Rojo
-                f >= 0.8f -> Color(0xFFE09A00)
-                else -> look.color
+    }
+}
+
+@Composable
+private fun EnvelopeRing(line: EnvelopeLine) {
+    val look = Styles.category(line.category)
+    val fraction = if (line.allocatedCents > 0) (line.spentCents.toFloat() / line.allocatedCents) else 0f
+    val grow = rememberGrow(line.category to line.spentCents)
+    val color = if (line.over) Rojo else look.color
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(76.dp)) {
+        Box(Modifier.size(64.dp), contentAlignment = Alignment.Center) {
+            Canvas(Modifier.size(64.dp)) {
+                val stroke = 8.dp.toPx()
+                val inset = stroke / 2
+                val arcSize = Size(size.width - stroke, size.height - stroke)
+                val topLeft = Offset(inset, inset)
+                drawArc(Color(0xFFECEAF4), 0f, 360f, false, topLeft, arcSize, style = Stroke(stroke, cap = StrokeCap.Round))
+                drawArc(
+                    color = color,
+                    startAngle = -90f,
+                    sweepAngle = 360f * fraction.coerceIn(0f, 1f) * grow,
+                    useCenter = false,
+                    topLeft = topLeft,
+                    size = arcSize,
+                    style = Stroke(stroke, cap = StrokeCap.Round),
+                )
             }
-            Row(Modifier.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconTile(look, size = 36.dp)
-                Spacer(Modifier.width(10.dp))
-                Column(Modifier.weight(1f)) {
-                    Row {
-                        Text(l.category, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                        Text("${soles(l.spentCents)} / ${soles(l.plannedCents)}", style = MaterialTheme.typography.labelMedium, color = if (f > 1f) Rojo else TextoSuave)
-                    }
-                    Spacer(Modifier.height(4.dp))
-                    ProgressBar(f.coerceAtMost(1f), height = 7.dp, brush = SolidColor(color))
-                }
-            }
+            Icon(look.icon, contentDescription = null, tint = color, modifier = Modifier.size(22.dp))
         }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            if (line.category == Categories.OTROS_GASTOS) "Otros" else line.category,
+            style = MaterialTheme.typography.labelSmall,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            "${soles(line.spentCents).removePrefix("S/ ")}/${soles(line.allocatedCents).removePrefix("S/ ")}",
+            style = MaterialTheme.typography.labelSmall,
+            color = if (line.over) Rojo else TextoSuave,
+            maxLines = 1,
+        )
     }
 }

@@ -92,6 +92,48 @@ interface DebtDao {
     suspend fun delete(debt: Debt)
 }
 
+@Dao
+interface IncomeSourceDao {
+    @Query("SELECT * FROM income_sources ORDER BY active DESC, name ASC")
+    fun observeAll(): Flow<List<IncomeSource>>
+
+    @Upsert
+    suspend fun upsert(source: IncomeSource)
+
+    @Delete
+    suspend fun delete(source: IncomeSource)
+}
+
+@Dao
+interface CategoryAllocationDao {
+    @Query("SELECT * FROM category_allocations")
+    fun observeAll(): Flow<List<CategoryAllocation>>
+
+    @Upsert
+    suspend fun upsertAll(allocations: List<CategoryAllocation>)
+}
+
+@Dao
+interface EnvelopeAdjustmentDao {
+    @Query("SELECT * FROM envelope_adjustments ORDER BY timestamp DESC")
+    fun observeAll(): Flow<List<EnvelopeAdjustment>>
+
+    @Insert
+    suspend fun insert(adjustment: EnvelopeAdjustment)
+}
+
+@Dao
+interface MonthCloseDao {
+    @Query("SELECT * FROM month_closes ORDER BY yyyymm DESC")
+    fun observeAll(): Flow<List<MonthClose>>
+
+    @Insert
+    suspend fun insert(close: MonthClose)
+
+    @Update
+    suspend fun update(close: MonthClose)
+}
+
 /**
  * Versión 2 → 3: transferencias entre billeteras y pagos fijos.
  * IMPORTANTE: desde ahora, cada cambio en las tablas necesita una Migration como esta
@@ -159,9 +201,71 @@ val MIGRATION_3_4 = object : Migration(3, 4) {
     }
 }
 
+/**
+ * Versión 4 → 5: fuentes de ingreso, sobres por mes (CategoryAllocation), reasignaciones
+ * entre sobres y el historial de cierre de mes (racha).
+ */
+val MIGRATION_4_5 = object : Migration(4, 5) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `movements` ADD COLUMN `incomeSourceId` INTEGER")
+        db.execSQL("ALTER TABLE `movements` ADD COLUMN `settled` INTEGER NOT NULL DEFAULT 1")
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `income_sources` (" +
+                "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                "`name` TEXT NOT NULL, " +
+                "`category` TEXT NOT NULL, " +
+                "`frequency` TEXT NOT NULL, " +
+                "`expectedDay` INTEGER, " +
+                "`active` INTEGER NOT NULL, " +
+                "`createdAt` INTEGER NOT NULL)",
+        )
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `category_allocations` (" +
+                "`yyyymm` INTEGER NOT NULL, " +
+                "`category` TEXT NOT NULL, " +
+                "`allocatedCents` INTEGER NOT NULL, " +
+                "`isFixed` INTEGER NOT NULL, " +
+                "PRIMARY KEY(`yyyymm`, `category`))",
+        )
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `envelope_adjustments` (" +
+                "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                "`yyyymm` INTEGER NOT NULL, " +
+                "`fromCategory` TEXT NOT NULL, " +
+                "`toCategory` TEXT NOT NULL, " +
+                "`amountCents` INTEGER NOT NULL, " +
+                "`note` TEXT NOT NULL, " +
+                "`timestamp` INTEGER NOT NULL)",
+        )
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `month_closes` (" +
+                "`yyyymm` INTEGER NOT NULL, " +
+                "`netCents` INTEGER NOT NULL, " +
+                "`streakAfter` INTEGER NOT NULL, " +
+                "`closedAt` INTEGER NOT NULL, " +
+                "PRIMARY KEY(`yyyymm`))",
+        )
+    }
+}
+
+/**
+ * Versión 5 → 6: cierre de mes resoluble por el usuario (a dónde va el sobrante/déficit) y racha
+ * con congelamientos. Los cierres que ya existían se dan por resueltos (ya se aplicaron
+ * automáticamente al fondo de emergencia con el código viejo), por eso el default es 1.
+ */
+val MIGRATION_5_6 = object : Migration(5, 6) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `month_closes` ADD COLUMN `resolved` INTEGER NOT NULL DEFAULT 1")
+        db.execSQL("ALTER TABLE `month_closes` ADD COLUMN `usedFreeze` INTEGER NOT NULL DEFAULT 0")
+    }
+}
+
 @Database(
-    entities = [Account::class, Movement::class, Goal::class, Debt::class, RecurringPayment::class],
-    version = 4,
+    entities = [
+        Account::class, Movement::class, Goal::class, Debt::class, RecurringPayment::class,
+        IncomeSource::class, CategoryAllocation::class, EnvelopeAdjustment::class, MonthClose::class,
+    ],
+    version = 6,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -170,6 +274,10 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun goalDao(): GoalDao
     abstract fun debtDao(): DebtDao
     abstract fun recurringDao(): RecurringDao
+    abstract fun incomeSourceDao(): IncomeSourceDao
+    abstract fun categoryAllocationDao(): CategoryAllocationDao
+    abstract fun envelopeAdjustmentDao(): EnvelopeAdjustmentDao
+    abstract fun monthCloseDao(): MonthCloseDao
 
     companion object {
         @Volatile
@@ -182,8 +290,8 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "plata_diaria.db",
                 )
-                    // Desde la v2 los datos se conservan al actualizar (ver MIGRATION_2_3 y MIGRATION_3_4).
-                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4)
+                    // Desde la v2 los datos se conservan al actualizar (ver migraciones arriba).
+                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                     // Solo la v1 (primera beta) se borra, porque su estructura era muy distinta.
                     .fallbackToDestructiveMigrationFrom(true, 1)
                     .build()

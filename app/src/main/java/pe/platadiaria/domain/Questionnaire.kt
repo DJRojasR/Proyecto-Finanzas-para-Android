@@ -17,6 +17,8 @@ enum class QType {
     WEEKDAY,
     /** Día del mes en un calendario. */
     DAY_MONTH,
+    /** Un campo de monto por cada categoría de la lista (cuánto le asigna el usuario). */
+    BUDGET,
     /** Resumen final de lo que se armó. */
     SUMMARY,
 }
@@ -47,7 +49,8 @@ data class QuizResult(
     val ctsOn: Boolean,
     val expenseOrder: List<String>,
     val incomeOrder: List<String>,
-    val plan: List<PlanItem>,
+    /** Presupuesto mensual que el usuario asignó a cada categoría de gasto (categoría → céntimos). */
+    val budgets: Map<String, Long>,
     val goal: QuizGoal?,
     val emergency: Boolean,
     val emergencyMonths: Int,
@@ -55,6 +58,8 @@ data class QuizResult(
     val cardPreset: String?,
     /** Pagos fijos que dijo tener (para sugerirlos en "Pagos fijos"). */
     val fixedSuggestions: List<String>,
+    /** Plata que ya tenía ahorrada antes de usar la app (sin meta todavía; puede ser 0). */
+    val initialSavingsCents: Long,
 )
 
 /**
@@ -79,37 +84,6 @@ object Questionnaire {
         ),
     )
 
-    private fun qDays(key: String, title: String) = Question(
-        key, QType.SINGLE, "📅", title, "",
-        listOf(
-            QOption("3", "3 días", "3️⃣"),
-            QOption("4", "4 días", "4️⃣"),
-            QOption("5", "5 días", "5️⃣", "lunes a viernes"),
-            QOption("6", "6 días", "6️⃣", "lunes a sábado"),
-            QOption("7", "Todos los días", "7️⃣"),
-        ),
-    )
-
-    private fun qTransport(key: String, title: String, homeLabel: String) = Question(
-        key, QType.SINGLE, "🚌", title, "Así calculo tus pasajes del día.",
-        listOf(
-            QOption("bus", "Combi o bus", "🚌", "≈ S/ 4 al día"),
-            QOption("metro", "Metropolitano o tren", "🚇", "≈ S/ 6 al día"),
-            QOption("taxi", "Taxi o app", "🚕", "≈ S/ 20 al día"),
-            QOption("camino", "Camino o bici", "🚶", "S/ 0"),
-            QOption("casa", homeLabel, "🏠", "S/ 0"),
-        ),
-    )
-
-    private fun qLunch(key: String) = Question(
-        key, QType.SINGLE, "🍱", "¿Dónde almuerzas esos días?", "Así calculo tu comida del día.",
-        listOf(
-            QOption("menu", "Compro menú", "🍛", "≈ S/ 12 al día"),
-            QOption("mixto", "Llevo y a veces compro", "🥪", "≈ S/ 5 al día"),
-            QOption("casa", "En casa", "🏠", "S/ 0"),
-        ),
-    )
-
     private fun qSpend(key: String, cats: List<String>) = Question(
         key, QType.MULTI, "💸", "¿En qué se te va más la plata?", "Elige las que quieras: aparecerán primero.",
         cats.map { QOption(it, it, emojiFor(it)) },
@@ -127,6 +101,28 @@ object Questionnaire {
             QOption("poco", "Un poco", "🙂"),
             QOption("no", "Nada aún", "😅"),
         ),
+    )
+
+    /** Clave en [answers] donde se guarda el monto asignado a [category] (un campo por categoría, en un solo paso). */
+    fun budgetKey(category: String): String = "presupuesto_$category"
+
+    /** Categorías de gasto para las que se pide presupuesto: las que eligió (si las eligió) o las de su perfil. */
+    private fun budgetCategories(profile: Profile, a: Map<String, String>): List<String> {
+        val p = when (profile) {
+            Profile.ESTUDIANTE -> "e"
+            Profile.SUELDO -> "t"
+            Profile.INDEPENDIENTE -> "i"
+        }
+        val chosen = multi(a, "${p}_gastos")
+        return chosen.ifEmpty { Profiles.expenseGrid(profile) }
+            .filter { it != Categories.OTROS_GASTOS }
+            .distinct()
+    }
+
+    private fun qBudgets(key: String, categories: List<String>) = Question(
+        key, QType.BUDGET, "💰", "¿Cuánto quieres asignar a cada categoría?",
+        "Tú decides el monto del mes; lo puedes ajustar después en Sobres. Déjalo en S/ 0 si todavía no sabes.",
+        categories.map { QOption(it, it, emojiFor(it)) },
     )
 
     fun emojiFor(category: String): String = when (category) {
@@ -171,10 +167,8 @@ object Questionnaire {
                     "mes" -> qAmount("e_monto", "¿Cuánto te dan al mes?", "Más o menos.", listOf(100, 200, 300, 500, 800, 1000))
                     else -> qAmount("e_monto", "¿Cuánto recibes en un mes?", "Más o menos, sumando todo.", listOf(100, 200, 300, 500, 800, 1000))
                 }
-                list += qDays("e_dias", "¿Cuántos días a la semana sales a clases?")
-                list += qTransport("e_transporte", "¿Cómo vas a clases?", "Clases virtuales")
-                list += qLunch("e_almuerzo")
                 list += qSpend("e_gastos", listOf("Comida", "Transporte", "Delivery", "Estudios", "Entretenimiento", "Personal", "Servicios", "Viajes"))
+                list += qBudgets("e_presupuesto", budgetCategories(Profile.ESTUDIANTE, a))
                 list += Question(
                     "e_meta", QType.SINGLE, "🎯", "¿Para qué te gustaría ahorrar?", "Creo tu primera meta.",
                     listOf(
@@ -213,9 +207,6 @@ object Questionnaire {
                         QOption("ninguno", "Ninguno", "➖"),
                     ),
                 )
-                list += qDays("t_dias", "¿Cuántos días a la semana vas a trabajar?")
-                list += qTransport("t_transporte", "¿Cómo vas al trabajo?", "Trabajo desde casa")
-                list += qLunch("t_almuerzo")
                 list += Question(
                     "t_fijos", QType.MULTI, "🧾", "¿Qué pagas todos los meses?", "Luego les pones el monto en Pagos fijos.",
                     listOf(
@@ -229,6 +220,7 @@ object Questionnaire {
                         QOption("Gimnasio", "Gimnasio", "🏋️"),
                     ),
                 )
+                list += qBudgets("t_presupuesto", budgetCategories(Profile.SUELDO, a))
                 list += Question(
                     "t_tarjeta", QType.SINGLE, "💳", "¿Usas tarjeta de crédito?", "La agrego a tus billeteras.",
                     listOf(
@@ -264,21 +256,17 @@ object Questionnaire {
                     list += Question("i_dia", QType.DAY_MONTH, "🗓️", "¿Qué día del mes te suele llegar?", "Tócalo en el calendario.")
                 }
                 list += qAmount("i_monto", "¿Cuánto ganas en un mes normal?", "Más o menos.", listOf(500, 1000, 1500, 2500, 4000, 6000))
-                list += qDays("i_dias", "¿Cuántos días a la semana sales a trabajar?")
-                list += Question(
-                    "i_lugar", QType.SINGLE, "📍", "¿Dónde trabajas?", "Así calculo tus pasajes.",
-                    listOf(
-                        QOption("casa", "Desde casa", "🏠", "S/ 0"),
-                        QOption("oficina", "Coworking u oficina", "🏢", "≈ S/ 8 al día"),
-                        QOption("cliente", "Voy donde mis clientes", "🚗", "≈ S/ 15 al día"),
-                    ),
-                )
-                list += qLunch("i_almuerzo")
                 list += qSpend("i_gastos", listOf("Comida", "Transporte", "Trabajo", "Servicios", "Alquiler", "Salud", "Entretenimiento", "Viajes"))
+                list += qBudgets("i_presupuesto", budgetCategories(Profile.INDEPENDIENTE, a))
                 list += qEmergency("i_colchon", "¿Tienes un colchón para los meses flojos?")
             }
         }
         if (a[qWho.key] != null) {
+            list += qAmount(
+                "ahorro_previo", "¿Cuánto tienes ahorrado ya?",
+                "Puede ser S/ 0. Lo guardo como tu ahorro general, sin meta todavía.",
+                listOf(0, 100, 300, 500, 1000, 3000),
+            )
             list += Question(SUMMARY_KEY, QType.SUMMARY, "🎉", "¡Listo! Esto armé para ti", "Todo se puede cambiar después en Ajustes.")
         }
         return list
@@ -286,16 +274,6 @@ object Questionnaire {
 
     private fun multi(a: Map<String, String>, key: String): List<String> =
         a[key].orEmpty().split(",").map { it.trim() }.filter { it.isNotEmpty() }
-
-    private fun transportCents(v: String?): Long = when (v) {
-        "bus" -> 400; "metro" -> 600; "taxi" -> 2000; "oficina" -> 800; "cliente" -> 1500
-        else -> 0
-    }
-
-    private fun lunchCents(v: String?): Long = when (v) {
-        "menu" -> 1200; "mixto" -> 500
-        else -> 0
-    }
 
     /** Convierte las respuestas en la configuración de la app. */
     fun build(a: Map<String, String>): QuizResult {
@@ -322,13 +300,11 @@ object Questionnaire {
                 if (a["i_estabilidad"] == "parecidos") ScheduleType.MONTHLY to (day ?: 30L) else ScheduleType.NONE to 0L
         }
 
-        val days = a["${p}_dias"]?.toIntOrNull()?.coerceIn(1, 7) ?: 5
-        val transport = transportCents(a[if (profile == Profile.INDEPENDIENTE) "i_lugar" else "${p}_transporte"])
-        val lunch = lunchCents(a["${p}_almuerzo"])
-        val plan = buildList {
-            if (lunch > 0) add(PlanItem("Comida", lunch, PlanFreq.DIA, days))
-            if (transport > 0) add(PlanItem("Transporte", transport, PlanFreq.DIA, days))
-        }
+        // Presupuesto por categoría: lo que el usuario tecleó en el paso de "sobres" (nunca se adivina).
+        val budgets = budgetCategories(profile, a).mapNotNull { cat ->
+            val cents = a[budgetKey(cat)]?.toLongOrNull()
+            if (cents != null && cents > 0) cat to cents else null
+        }.toMap()
 
         val goal = when (a["e_meta"]) {
             "laptop" -> QuizGoal("laptop", "Laptop", 250_000)
@@ -357,18 +333,19 @@ object Questionnaire {
                 Profile.INDEPENDIENTE -> multi(a, "i_fuentes")
                 Profile.SUELDO -> listOf("Sueldo")
             },
-            plan = plan,
+            budgets = budgets,
             goal = goal,
             emergency = emergency,
             emergencyMonths = if (profile == Profile.INDEPENDIENTE) 6 else 3,
             cardPreset = card,
             fixedSuggestions = multi(a, "t_fijos"),
+            initialSavingsCents = a["ahorro_previo"]?.toLongOrNull() ?: 0L,
         )
     }
 
     /** ¿Ya se puede pasar de esta pregunta? */
     fun isAnswered(q: Question, a: Map<String, String>): Boolean = when (q.type) {
-        QType.TEXT, QType.SUMMARY -> true
+        QType.TEXT, QType.SUMMARY, QType.BUDGET -> true
         QType.MULTI -> multi(a, q.key).isNotEmpty()
         else -> !a[q.key].isNullOrBlank()
     }

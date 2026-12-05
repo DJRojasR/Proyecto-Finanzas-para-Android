@@ -16,6 +16,13 @@ object Categories {
     const val AHORRO = "Ahorro"
     const val RETIRO = "Retiro de meta"
     const val TRANSFERENCIA = "Transferencia"
+    /** Categoría "de paso" para un EnvelopeAdjustment que viene de un ingreso ocasional, no de otro sobre. */
+    const val SIN_ASIGNAR = "__sin_asignar__"
+
+    /** Ingresos que no son plata "de todos los meses" (propina, regalo): no se mezclan solos con los sobres. */
+    val occasionalIncome: List<String> = listOf("Propina", "Regalos")
+
+    fun isOccasionalIncome(category: String): Boolean = category in occasionalIncome
 
     val expense: List<Pair<String, List<String>>> = listOf(
         "Viajes" to listOf("viaje", "vuelo", "avion", "hotel", "hostal", "airbnb", "tour", "excursion"),

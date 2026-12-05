@@ -1,12 +1,37 @@
-# Plata Diaria · Beta 0.9
+# Plata Diaria · Beta 0.9 → Rediseño 2.0
 
-App Android (Kotlin + Jetpack Compose) que te dice **cuánto puedes gastar hoy** sin quedarte en cero antes de tu próxima plata.
+App Android (Kotlin + Jetpack Compose). Hasta la 0.9 te decía **cuánto puedes gastar hoy**. Desde el pivote 2.0 (en curso) cambia de filosofía: **sin monto diario fijo**, repartes tu ingreso en "sobres" por categoría y lo que sobra o falta se arregla entre categorías, no día a día.
 
 ## Cómo abrirlo
 1. Android Studio → **File › Open** → esta carpeta.
 2. Espera el *Gradle Sync* y ejecuta en un celular o emulador (Android 8.0+).
 
 > Desde la 0.6 los datos **se conservan** al actualizar. Cada cambio de tablas en `data/` necesita una `Migration` en `AppDatabase.kt` (ver `MIGRATION_2_3`).
+
+## 🧭 Rediseño 2.0: sobres sin monto diario (en curso)
+Reemplaza la promesa "hoy puedes gastar S/ X" por presupuesto por categoría ("sobres"), sin presión diaria. Qué ya existe en el código y qué falta:
+
+**Ingreso y ahorro inicial** — ✅ hecho
+- Al llegar la plata (mensual, semanal o quincenal, según `IncomeSource` / `ScheduleType`), el usuario la reparte entre sus categorías de gasto. Puede venir de trabajo, propina, mesada de los padres, cachuelo, etc. (`domain/Categories.kt`, `data/IncomeSource`, pantalla `IncomeSourcesScreen.kt`).
+- El cuestionario pregunta "¿Cuánto tienes ahorrado ya?"; si es mayor a 0, crea la meta implícita "Ahorro general" y registra ese monto como ahorro inicial (`Questionnaire.kt`, `FinanzasViewModel.applyQuiz`).
+- El cuestionario ya **no inventa** presupuestos: tiene un paso (`QType.BUDGET`) donde el usuario escribe cuánto quiere asignar a cada categoría de gasto, que siembra sus sobres del primer mes. (Antes `transportCents`/`lunchCents` adivinaban un monto por la opción elegida — se eliminó).
+
+**Sobres por categoría (sin monto diario)** — ✅ hecho
+- Cada categoría tiene un monto asignado al mes (`CategoryAllocation`, pestaña "Sobres" en Metas → `EnvelopesScreen.kt`).
+- Si gastas menos en una categoría, ese sobrante **no se va solo** al ahorro o la meta: se queda disponible para cubrir otra categoría que se quede corta, moviéndolo a mano con "Cubrir con sobrante de otro sobre" (`EnvelopeAdjustment`, `vm.adjustEnvelope`). El dinero del ahorro/meta nunca se toca para tapar un hueco de categoría.
+- Al cerrar el periodo (hoy: mes calendario) se ve el **neto total** de todos los sobres juntos (`Envelopes.monthNet`).
+- `HomeScreen.kt` y las notificaciones (`notify/Notifications.kt`) ya no muestran "Hoy puedes gastar S/ X": muestran el estado de los sobres (cuánto queda disponible este mes, categorías ajustadas).
+- **Por decidir:** ¿el cierre de periodo sigue siempre el mes calendario, o el propio ciclo de pago del usuario (semanal/quincenal)? Hoy el código solo cierra por mes calendario — sigue sin resolverse.
+
+**Qué hacer con el sobrante al cerrar el periodo** — ✅ hecho
+- Lo que sobra (o falta) en total se manda a Ahorro, a una Meta, o se divide, **según decida el usuario** en una hoja de cierre (`ui/screens/PeriodCloseSheet.kt`), con un switch para recordar esa elección (`SettingsState.surplusSplitPreference`) y no volver a preguntar. Ya no existe el envío automático fijo al "Fondo de emergencia".
+- **A revisar:** si el usuario elige "dividir" sin una meta puntual, hoy cae a la meta creada más recientemente (o todo a Ahorro general si no tiene ninguna) — es una heurística, no algo que se haya pedido explícitamente; y el sheet reaparece cada vez que se abre la app hasta que el usuario resuelve el cierre pendiente (no tiene "recuérdamelo después").
+
+**Meta con avatar en escalera** — ✅ hecho
+- Cada Meta muestra un avatar (`ui/GoalStairsAvatar.kt`) que sube los escalones según el % ahorrado, con hitos en 25/50/75/100 % y confeti al completarla.
+
+**Racha tipo Duolingo** — ✅ hecho
+- Si el periodo cierra en positivo, la racha sube. Si cierra en negativo, se gasta un "congelamiento" si hay disponible (la racha no se rompe); sin congelamientos, ahí sí se resetea a 0. Se gana 1 congelamiento nuevo cada 3 periodos positivos seguidos (tope 2) — regla definida durante la implementación, a confirmar con el dueño del proyecto si es la que quiere.
 
 ## Al entrar: cuestionario interactivo (0.9)
 `ui/screens/QuizScreen.kt` + preguntas en `domain/Questionnaire.kt`. Casi todo con botones; cada perfil tiene sus preguntas:

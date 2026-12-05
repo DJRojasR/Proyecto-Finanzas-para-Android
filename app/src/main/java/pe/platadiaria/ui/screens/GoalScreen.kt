@@ -75,6 +75,7 @@ import pe.platadiaria.ui.Badge
 import pe.platadiaria.ui.CircleIconButton
 import pe.platadiaria.ui.DateButton
 import pe.platadiaria.ui.FinanzasViewModel
+import pe.platadiaria.ui.GoalStairsAvatar
 import pe.platadiaria.ui.IconTile
 import pe.platadiaria.ui.MoneyField
 import pe.platadiaria.ui.Nav
@@ -84,7 +85,6 @@ import pe.platadiaria.ui.ProgressBar
 import pe.platadiaria.ui.QuickAddRequest
 import pe.platadiaria.ui.SectionTitle
 import pe.platadiaria.ui.SelectChip
-import pe.platadiaria.ui.StripesProgress
 import pe.platadiaria.ui.Styles
 import pe.platadiaria.ui.fieldColors
 import pe.platadiaria.ui.largo
@@ -124,17 +124,19 @@ fun GoalsScreen(vm: FinanzasViewModel, nav: Nav, initialTab: Int = 0) {
     ) {
         item {
             Text(
-                when (tab) { 0 -> "Mis metas"; 1 -> "Pagos fijos"; else -> "Deudas" },
+                when (tab) { 0 -> "Mis metas"; 1 -> "Pagos fijos"; 2 -> "Deudas"; else -> "Sobres" },
                 style = MaterialTheme.typography.headlineSmall,
                 modifier = Modifier.statusBarsPadding().padding(top = 16.dp),
             )
         }
-        item { PillTabs(listOf("Metas", "Pagos fijos", "Deudas"), tab, { tab = it }, Modifier.fillMaxWidth()) }
+        item { PillTabs(listOf("Metas", "Pagos fijos", "Deudas", "Sobres"), tab, { tab = it }, Modifier.fillMaxWidth()) }
 
         if (tab == 1) {
             item { RecurringContent(vm, nav) }
         } else if (tab == 2) {
             item { DebtsContent(vm) }
+        } else if (tab == 3) {
+            item { EnvelopesContent(vm, nav) }
         } else {
             item { Box(Modifier.entrance(enter, 0)) { SavingsSummary(goals) } }
             val hasEmergency = goals.any { it.goal.iconKey == "emergencia" }
@@ -229,7 +231,8 @@ private fun PocketCard(p: GoalProgress, modifier: Modifier, onClick: () -> Unit)
             Text("Inicio", style = MaterialTheme.typography.labelSmall, color = TextoSuave, modifier = Modifier.weight(1f))
             Text(soles(p.goal.targetCents), style = MaterialTheme.typography.labelSmall, color = TextoSuave)
         }
-        StripesProgress(p.fraction)
+        Spacer(Modifier.height(4.dp))
+        GoalStairsAvatar(p.fraction, modifier = Modifier.height(72.dp), steps = 5)
     }
 }
 
@@ -308,7 +311,7 @@ private fun GoalDetail(vm: FinanzasViewModel, p: GoalProgress, nav: Nav, onBack:
                 Text("${p.percent}%", style = MaterialTheme.typography.titleLarge, color = Morado)
             }
             Spacer(Modifier.height(8.dp))
-            ProgressBar(p.fraction, height = 18.dp)
+            GoalStairsAvatar(p.fraction, modifier = Modifier.height(150.dp), steps = 6)
             Spacer(Modifier.height(10.dp))
             Text(
                 when {

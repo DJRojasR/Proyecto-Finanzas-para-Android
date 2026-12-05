@@ -94,9 +94,11 @@ object Calculator {
         val map = LinkedHashMap<String, Long>()
         accounts.forEach { a -> map[a.id] = a.initialCents }
         movements.forEach { m ->
+            // AccountIds.VIRTUAL: movimientos automáticos (cierre de mes) que no salen de ninguna billetera real.
+            if (m.accountId == AccountIds.VIRTUAL) return@forEach
             map[m.accountId] = (map[m.accountId] ?: 0L) + signed(m)
             val to = m.toAccountId
-            if (m.type == MovementType.TRANSFERENCIA && to != null) {
+            if (m.type == MovementType.TRANSFERENCIA && to != null && to != AccountIds.VIRTUAL) {
                 map[to] = (map[to] ?: 0L) + m.amountCents
             }
         }

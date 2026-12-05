@@ -298,37 +298,7 @@ class QuickParserTest {
     }
 
     @Test
-    fun planDeGastos() {
-        val plan = listOf(
-            PlanItem("Comida", 1500, PlanFreq.DIA, 7),
-            PlanItem("Transporte", 500, PlanFreq.DIA, 5),
-            PlanItem("Delivery", 3000, PlanFreq.SEMANA),
-            PlanItem("Servicios", 12000, PlanFreq.MES),
-        )
-        // 15×7×4.33 = 455.00 · 5×5×4.33 = 108.33 · 30×4.33 = 130.00 · 120
-        assertEquals(45500L, SpendingPlan.monthly(plan[0]))
-        assertEquals(10833L, SpendingPlan.monthly(plan[1]))
-        assertEquals(13000L, SpendingPlan.monthly(plan[2]))
-        assertEquals(12000L, SpendingPlan.monthly(plan[3]))
-        assertEquals(81333L, SpendingPlan.monthlyTotal(plan))
-
-        // Sábado: pasajes (5 días) no aplica; comida sí
-        val zone = ZoneOffset.UTC
-        val sab = LocalDate.of(2026, 11, 28)
-        val menu = Movement(type = MovementType.GASTO, amountCents = 1200, category = "Comida", description = "Menú", accountId = AccountIds.EFECTIVO, timestamp = sab.atStartOfDay(zone).toInstant().toEpochMilli() + 1000)
-        val hoy = SpendingPlan.today(plan, listOf(menu), sab, zone)
-        assertEquals(1, hoy.size)
-        assertEquals(1500L, hoy[0].plannedCents)
-        assertEquals(1200L, hoy[0].spentCents)
-        assertEquals(2, SpendingPlan.today(plan, emptyList(), LocalDate.of(2026, 11, 30), zone).size) // lunes
-
-        // Presupuesto sugerido redondeado a S/ 10
-        val b = SpendingPlan.toBudgets(plan)
-        assertEquals(46000L, b["Comida"])
-        assertEquals(11000L, b["Transporte"])
-
-        // Guardar y leer
-        assertEquals(plan, SpendingPlan.decode(SpendingPlan.encode(plan)))
+    fun categoriaPorPrioridad() {
         // "Viajes" se reconoce antes que Transporte
         assertEquals("Viajes", QuickParser.parse("pasaje de avión 350 viaje a Cusco")[0].category)
         assertEquals("Transporte", QuickParser.parse("pasaje 2.50")[0].category)
@@ -350,7 +320,7 @@ class QuickParserTest {
         assertEquals(ScheduleType.WEEKLY, r.scheduleType)
         assertEquals(5L, r.scheduleValue)
         assertEquals(5000L, r.incomeCents)
-        assertEquals(listOf(PlanItem("Comida", 1200, PlanFreq.DIA, 5), PlanItem("Transporte", 400, PlanFreq.DIA, 5)), r.plan)
+        assertEquals(mapOf("Comida" to 26000L, "Transporte" to 8667L), r.budgets)
         assertEquals("laptop", r.goal?.iconKey)
         assertEquals(false, r.emergency)
         assertEquals(listOf("Padres", "Cachuelo"), r.incomeOrder)
@@ -370,7 +340,7 @@ class QuickParserTest {
         assertEquals(false, rt.ctsOn)
         assertEquals("bcp", rt.cardPreset)
         assertEquals(true, rt.emergency)
-        assertEquals(emptyList<PlanItem>(), rt.plan)
+        assertEquals(emptyMap<String, Long>(), rt.budgets)
         assertEquals(listOf("Alquiler", "Luz"), rt.fixedSuggestions)
         assertEquals(false, "t_dia" in Questionnaire.steps(t).map { it.key })
         assertEquals(true, "t_dia" in Questionnaire.steps(t + ("t_frecuencia" to "mes")).map { it.key })
@@ -379,7 +349,7 @@ class QuickParserTest {
         val ri = Questionnaire.build(mapOf("perfil" to "INDEPENDIENTE", "i_estabilidad" to "varian", "i_lugar" to "cliente", "i_dias" to "4", "i_colchon" to "poco"))
         assertEquals(ScheduleType.NONE, ri.scheduleType)
         assertEquals(6, ri.emergencyMonths)
-        assertEquals(listOf(PlanItem("Transporte", 1500, PlanFreq.DIA, 4)), ri.plan)
+        assertEquals(mapOf("Transporte" to 26000L), ri.budgets)
 
         // Guardar y leer respuestas
         assertEquals(e, Questionnaire.decode(Questionnaire.encode(e)))

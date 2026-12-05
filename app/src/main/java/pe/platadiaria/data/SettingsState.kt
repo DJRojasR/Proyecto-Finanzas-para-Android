@@ -37,8 +37,6 @@ data class SettingsState(
     val extrasDone: Set<String> = emptySet(),
     /** Dijo "ahora no" a crear el fondo de emergencia. */
     val emergencyDismissed: Boolean = false,
-    /** "Mi plan de gastos": cuánto suele gastar en cada categoría (ver domain/SpendingPlan.kt). */
-    val plan: List<pe.platadiaria.domain.PlanItem> = emptyList(),
     /** Notificaciones. */
     val notifMorning: Boolean = true,
     val morningHour: Int = 8,
@@ -52,6 +50,23 @@ data class SettingsState(
     /** Categorías que eligió como "donde más gasta" / "de dónde sale su plata": se muestran primero. */
     val expenseOrder: List<String> = emptyList(),
     val incomeOrder: List<String> = emptyList(),
+    /** Meses seguidos cerrando en neto >= 0 (no se tocó el fondo de emergencia). */
+    val currentStreak: Int = 0,
+    /** Último mes ya cerrado (yyyymm, ej. 202611). 0 = nunca se cerró ninguno (usuario nuevo). */
+    val lastClosedMonth: Int = 0,
+    /**
+     * A dónde va automáticamente el sobrante/déficit de un cierre de mes, sin preguntar:
+     * "ahorro" = meta "Ahorro general", "meta:<id>" = una meta concreta, "dividir" o "dividir:<id>"
+     * = mitad a Ahorro general y mitad a esa meta (o a la más reciente si no se especifica ninguna).
+     * null = preguntar siempre con [PeriodCloseSheet] (comportamiento por defecto).
+     */
+    val surplusSplitPreference: String? = null,
+    /**
+     * Congelamientos de racha disponibles (como el "streak freeze" de Duolingo): si un mes cierra en
+     * déficit y hay al menos 1, se gasta uno y la racha no se rompe. Se gana 1 nuevo cada 3 meses
+     * seguidos en positivo, con un tope acumulado de 2 (ver [FinanzasViewModel.closeMonth]).
+     */
+    val streakFreezesAvailable: Int = 0,
 ) {
     val setupDone: Boolean get() = profile != null
 }

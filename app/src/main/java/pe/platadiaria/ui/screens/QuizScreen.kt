@@ -81,7 +81,6 @@ import pe.platadiaria.domain.QType
 import pe.platadiaria.domain.Question
 import pe.platadiaria.domain.QuizResult
 import pe.platadiaria.domain.Questionnaire
-import pe.platadiaria.domain.SpendingPlan
 import pe.platadiaria.ui.ConfettiBurst
 import pe.platadiaria.ui.DayOfMonthPicker
 import pe.platadiaria.ui.MoneyField
@@ -183,13 +182,14 @@ fun QuizScreen(
                         day = answers[q.key]?.toIntOrNull() ?: java.time.LocalDate.now().dayOfMonth,
                         onDay = { answers[q.key] = it.toString() },
                     )
+                    QType.BUDGET -> BudgetChoice(q, answers)
                     QType.SUMMARY -> Summary(Questionnaire.build(answers))
                 }
             }
         }
 
         // Botón de abajo (solo en preguntas que no avanzan solas)
-        val needsButton = current.type in setOf(QType.TEXT, QType.MULTI, QType.AMOUNT, QType.DAY_MONTH, QType.SUMMARY)
+        val needsButton = current.type in setOf(QType.TEXT, QType.MULTI, QType.AMOUNT, QType.DAY_MONTH, QType.BUDGET, QType.SUMMARY)
         AnimatedVisibility(visible = needsButton) {
             Column {
                 Spacer(Modifier.height(10.dp))
@@ -373,6 +373,30 @@ private fun AmountChoice(q: Question, selected: String?, onPick: (String, Boolea
     }
 }
 
+/** Un campo de monto por cada categoría: el usuario asigna lo que quiere, no se adivina nada. */
+@Composable
+private fun BudgetChoice(q: Question, answers: MutableMap<String, String>) {
+    val enter = rememberEntranceState()
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        q.options.forEachIndexed { i, o ->
+            val key = Questionnaire.budgetKey(o.value)
+            var text by remember(key) { mutableStateOf(answers[key]?.toLongOrNull()?.takeIf { it > 0 }?.let { Money.toInput(it) } ?: "") }
+            Column(Modifier.entrance(enter, i)) {
+                MoneyField(
+                    value = text,
+                    onValueChange = { v ->
+                        text = v
+                        val cents = Money.parseCents(v)
+                        if (cents != null) answers[key] = cents.toString() else answers.remove(key)
+                    },
+                    label = "${o.emoji} ${o.label}".trim(),
+                )
+            }
+        }
+        Text("Puedes dejarlo en S/ 0 y repartirlo después en Sobres.", style = MaterialTheme.typography.bodySmall)
+    }
+}
+
 @Composable
 private fun WeekdayChoice(selected: Int?, onPick: (Int) -> Unit) {
     val names = listOf("Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo")
@@ -412,11 +436,10 @@ private fun Summary(r: QuizResult) {
         if (r.incomeCents > 0) {
             add("💰 Recibes ≈ ${soles(r.incomeCents)}" + if (r.scheduleType == ScheduleType.NONE) " al mes" else " cada vez")
         }
-        if (r.plan.isNotEmpty()) {
-            add("🍛 Plan diario: " + r.plan.joinToString(" · ") { "${it.category.lowercase()} ${soles(it.amountCents)}" } +
-                " (${r.plan.first().daysPerWeek} días a la semana)")
-            add("📊 Eso es ≈ ${soles(SpendingPlan.monthlyTotal(r.plan))} al mes")
+        if (r.budgets.isNotEmpty()) {
+            add("🍛 Asignaste: " + r.budgets.entries.joinToString(" · ") { (cat, cents) -> "${cat.lowercase()} ${soles(cents)}" } + " al mes")
         }
+        if (r.initialSavingsCents > 0) add("🐷 Ya tienes ${soles(r.initialSavingsCents)} ahorrados: los guardo en tu ahorro general")
         r.goal?.let { add("🎯 Meta: ${it.name} (${soles(it.targetCents)})") }
         if (r.emergency) add("🛡️ Fondo de emergencia de ${r.emergencyMonths} meses de gastos")
         if (r.gratiOn || r.ctsOn) add("🎁 Te aviso de tu " + listOfNotNull("gratificación".takeIf { r.gratiOn }, "CTS".takeIf { r.ctsOn }).joinToString(" y "))
