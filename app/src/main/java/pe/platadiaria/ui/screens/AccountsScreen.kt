@@ -10,6 +10,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -30,6 +31,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -52,6 +54,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import pe.platadiaria.data.Account
@@ -140,8 +143,8 @@ fun AccountsSheet(vm: FinanzasViewModel, onDismiss: () -> Unit, onToast: (String
                         preset = m.preset,
                         currentBalance = 0L,
                         onBack = { mode = AccMode.Pick },
-                        onSave = { name, kind, current, limit, payDay ->
-                            vm.addAccount(name, kind, m.preset.key, current, limit, payDay)
+                        onSave = { name, kind, current, limit, payDay, color, icon ->
+                            vm.addAccount(name, kind, m.preset.key, current, limit, payDay, color, icon)
                             onToast("$name agregada")
                             mode = AccMode.List
                         },
@@ -153,8 +156,13 @@ fun AccountsSheet(vm: FinanzasViewModel, onDismiss: () -> Unit, onToast: (String
                         preset = AccountPreset(m.account.presetKey, m.account.name, m.account.kind),
                         currentBalance = dash.balances[m.account.id] ?: 0L,
                         onBack = { mode = AccMode.List },
-                        onSave = { name, kind, current, limit, payDay ->
-                            vm.updateAccount(m.account.copy(name = name.trim(), kind = kind, creditLimitCents = limit, payDay = payDay))
+                        onSave = { name, kind, current, limit, payDay, color, icon ->
+                            vm.updateAccount(
+                                m.account.copy(
+                                    name = name.trim(), kind = kind, creditLimitCents = limit, payDay = payDay,
+                                    colorArgb = color, iconKey = icon,
+                                ),
+                            )
                             // "current" es lo que tiene ahora (en tarjetas, lo que debe en positivo)
                             vm.setCurrentBalances(mapOf(m.account.id to if (kind == AccountKind.CREDIT) -current else current))
                             onToast("Cambios guardados")
@@ -219,10 +227,24 @@ private fun PresetPicker(onBack: () -> Unit, onPick: (AccountPreset) -> Unit) {
         Text("¿Qué quieres agregar?", style = MaterialTheme.typography.titleLarge)
     }
 
-    Section("Billeteras digitales", Modifier.entrance(enter, 1)) {
+    Section("Crea la tuya", Modifier.entrance(enter, 1)) {
+        Text(
+            "Ponle el nombre, color e ícono que quieras. Sirve para cualquier banco o app de cualquier país.",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        PresetGrid(
+            listOf(
+                AccountPreset("custom", "Billetera o app", AccountKind.WALLET),
+                AccountPreset("custom", "Cuenta de banco", AccountKind.BANK),
+                AccountPreset("efectivo", "Efectivo", AccountKind.CASH),
+            ),
+            onPick,
+        )
+    }
+    Section("Billeteras digitales", Modifier.entrance(enter, 2)) {
         PresetGrid(AccountCatalog.wallets, onPick)
     }
-    Section("Bancos y cajas", Modifier.entrance(enter, 2)) {
+    Section("Bancos y cajas de Perú", Modifier.entrance(enter, 2)) {
         PresetGrid(AccountCatalog.banks, onPick)
     }
     Section("Tarjeta de crédito", Modifier.entrance(enter, 3)) {
@@ -230,16 +252,6 @@ private fun PresetPicker(onBack: () -> Unit, onPick: (AccountPreset) -> Unit) {
             .map { AccountPreset(it.key, "Tarjeta ${it.name}", AccountKind.CREDIT) } +
             AccountPreset("custom", "Otra tarjeta", AccountKind.CREDIT)
         PresetGrid(cards, onPick)
-    }
-    Section("Otra", Modifier.entrance(enter, 4)) {
-        PresetGrid(
-            listOf(
-                AccountPreset("efectivo", "Efectivo (otro)", AccountKind.CASH),
-                AccountPreset("custom", "Billetera propia", AccountKind.WALLET),
-                AccountPreset("custom", "Cuenta propia", AccountKind.BANK),
-            ),
-            onPick,
-        )
     }
 }
 
@@ -291,7 +303,7 @@ private fun AccountForm(
     preset: AccountPreset,
     currentBalance: Long,
     onBack: () -> Unit,
-    onSave: (name: String, kind: AccountKind, current: Long, limit: Long?, payDay: Int?) -> Unit,
+    onSave: (name: String, kind: AccountKind, current: Long, limit: Long?, payDay: Int?, colorArgb: Long?, iconKey: String?) -> Unit,
     onRemove: (() -> Unit)?,
 ) {
     val enter = rememberEntranceState()
@@ -310,12 +322,24 @@ private fun AccountForm(
     var limit by remember { mutableStateOf(initial?.creditLimitCents?.let { Money.toInput(it) } ?: "") }
     var payDay by remember { mutableIntStateOf(initial?.payDay ?: 5) }
     val canChooseKind = initial == null && preset.key == "custom" && preset.kind != AccountKind.CREDIT
+    var colorArgb by remember { mutableStateOf(initial?.colorArgb) }
+    var iconKey by remember { mutableStateOf(initial?.iconKey) }
+    val look = Styles.account(
+        Account(
+            id = "preview", initialCents = 0, name = name, kind = kind, presetKey = preset.key,
+            colorArgb = colorArgb, iconKey = iconKey,
+        ),
+    )
+    val baseLook = Styles.look(kind, preset.key)
 
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.entrance(enter, 0)) {
         IconButton(onClick = onBack) { Icon(Icons.Rounded.ArrowBack, contentDescription = "Volver") }
-        IconTile(Styles.look(kind, preset.key), size = 40.dp, solid = true)
-        Spacer(Modifier.width(10.dp))
         Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+
+    // Vista previa: así se verá en "Mis billeteras"
+    Box(Modifier.fillMaxWidth().entrance(enter, 0), contentAlignment = Alignment.Center) {
+        WalletPreview(look, name.ifBlank { preset.name.ifBlank { "Mi billetera" } }, AccountCatalog.kindLabel(kind))
     }
 
     OutlinedTextField(
@@ -336,6 +360,42 @@ private fun AccountForm(
             onSelect = { kind = when (it) { 1 -> AccountKind.BANK; 2 -> AccountKind.CASH; else -> AccountKind.WALLET } },
             modifier = Modifier.fillMaxWidth(),
         )
+    }
+
+    Column(Modifier.entrance(enter, 2)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Color", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+            if (colorArgb != null) {
+                Text(
+                    "Usar el original",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Morado,
+                    modifier = Modifier.clickable { colorArgb = null },
+                )
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        ColorPicker(
+            selected = colorArgb,
+            original = baseLook.color,
+            onPick = { colorArgb = it },
+        )
+    }
+
+    Column(Modifier.entrance(enter, 2)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Ícono", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+            if (iconKey != null) {
+                Text(
+                    "Usar el original",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Morado,
+                    modifier = Modifier.clickable { iconKey = null },
+                )
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        IconPicker(selected = iconKey, color = look.color, onPick = { iconKey = it })
     }
 
     Box(Modifier.entrance(enter, 2)) {
@@ -375,6 +435,8 @@ private fun AccountForm(
                     Money.parseCents(amount) ?: 0L,
                     if (isCredit) Money.parseCents(limit)?.takeIf { it > 0 } else null,
                     if (isCredit) payDay else null,
+                    colorArgb,
+                    iconKey,
                 )
             },
         )
@@ -393,5 +455,77 @@ private fun MiniStep(icon: androidx.compose.ui.graphics.vector.ImageVector, onCl
         contentAlignment = Alignment.Center,
     ) {
         Icon(icon, contentDescription = null, tint = Morado)
+    }
+}
+
+/** Tarjetita de vista previa con el color y el ícono elegidos. */
+@Composable
+private fun WalletPreview(look: pe.platadiaria.ui.Look, name: String, kindLabel: String) {
+    Column(
+        Modifier
+            .width(150.dp)
+            .clip(RoundedCornerShape(22.dp))
+            .background(Brush.verticalGradient(listOf(look.color.copy(alpha = 0.18f), Color.White)))
+            .border(1.dp, look.color.copy(alpha = 0.25f), RoundedCornerShape(22.dp))
+            .padding(14.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            Modifier.size(48.dp).clip(CircleShape).background(look.color),
+            contentAlignment = Alignment.Center,
+        ) { Icon(look.icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(24.dp)) }
+        Spacer(Modifier.height(8.dp))
+        Text(name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(kindLabel, style = MaterialTheme.typography.bodySmall, maxLines = 1)
+    }
+}
+
+/** Paleta de colores: 8 por fila; el elegido lleva un check. */
+@Composable
+private fun ColorPicker(selected: Long?, original: Color, onPick: (Long) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Styles.accountColors.chunked(8).forEach { row ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                row.forEach { argb ->
+                    val c = Color(argb.toInt())
+                    val isOn = selected == argb || (selected == null && c == original)
+                    Box(
+                        Modifier
+                            .size(32.dp)
+                            .clip(CircleShape)
+                            .background(c)
+                            .border(if (isOn) 3.dp else 0.dp, if (isOn) Color.White else Color.Transparent, CircleShape)
+                            .clickable { onPick(argb) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (isOn) Icon(Icons.Rounded.Check, contentDescription = "Elegido", tint = Color.White, modifier = Modifier.size(18.dp))
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Íconos para elegir: 8 por fila, pintados con el color actual. */
+@Composable
+private fun IconPicker(selected: String?, color: Color, onPick: (String) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Styles.accountIcons.chunked(8).forEach { row ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                row.forEach { (key, icon) ->
+                    val isOn = selected == key
+                    Box(
+                        Modifier
+                            .size(34.dp)
+                            .clip(RoundedCornerShape(11.dp))
+                            .background(if (isOn) color else color.copy(alpha = 0.10f))
+                            .clickable { onPick(key) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(icon, contentDescription = key, tint = if (isOn) Color.White else color, modifier = Modifier.size(18.dp))
+                    }
+                }
+            }
+        }
     }
 }

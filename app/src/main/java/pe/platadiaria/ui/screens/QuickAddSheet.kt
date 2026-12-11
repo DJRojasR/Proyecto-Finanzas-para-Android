@@ -23,6 +23,7 @@ import pe.platadiaria.ui.corto
 import pe.platadiaria.ui.theme.Azul
 import pe.platadiaria.ui.theme.AzulSuave
 import pe.platadiaria.ui.theme.Morado
+import pe.platadiaria.ui.theme.MoradoSuave
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
@@ -30,6 +31,7 @@ import java.time.ZoneId
 import java.time.ZoneOffset
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -130,6 +132,8 @@ fun QuickAddSheet(
     request: QuickAddRequest,
     onDismiss: () -> Unit,
     onSaved: (String) -> Unit = {},
+    /** Abre "¿Puedo comprarlo?" (simula un gasto sin guardarlo). null = no se muestra la opción. */
+    onSimulate: (() -> Unit)? = null,
 ) {
     val settings by vm.settings.collectAsState()
     val incomeSources by vm.incomeSources.collectAsState()
@@ -217,6 +221,7 @@ fun QuickAddSheet(
                             toAccount = vm.defaultAccountId(AccountKind.CASH)
                             step = Step.TRANSFER
                         },
+                        onSimulate = onSimulate,
                     )
 
                     Step.TRANSFER -> TransferStep(
@@ -361,7 +366,7 @@ fun QuickAddSheet(
 // ---------------- Paso 1: ¿gasto o ingreso? ----------------
 
 @Composable
-private fun TypeStep(onPick: (MovementType) -> Unit, onTransfer: () -> Unit) {
+private fun TypeStep(onPick: (MovementType) -> Unit, onTransfer: () -> Unit, onSimulate: (() -> Unit)?) {
     val enter = rememberEntranceState()
     Text("¿Qué quieres registrar?", style = MaterialTheme.typography.titleLarge, modifier = Modifier.entrance(enter, 0))
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -404,6 +409,30 @@ private fun TypeStep(onPick: (MovementType) -> Unit, onTransfer: () -> Unit) {
         Column(Modifier.weight(1f)) {
             Text("Mover plata", style = MaterialTheme.typography.titleMedium, color = Azul)
             Text("Entre tus billeteras: cajero, pasar a Yape…", style = MaterialTheme.typography.bodySmall)
+        }
+    }
+    // Antes de gastar: simular sin guardar nada
+    if (onSimulate != null) {
+        val simInteraction = remember { MutableInteractionSource() }
+        Row(
+            Modifier
+                .entrance(enter, 4)
+                .pressScale(simInteraction, pressedScale = 0.96f)
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(22.dp))
+                .border(1.dp, MoradoSuave, RoundedCornerShape(22.dp))
+                .clickable(interactionSource = simInteraction, indication = LocalIndication.current, onClick = onSimulate)
+                .padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.size(42.dp).clip(CircleShape).background(MoradoSuave), contentAlignment = Alignment.Center) {
+                Text("🛍️", fontSize = 18.sp)
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text("¿Puedo comprarlo?", style = MaterialTheme.typography.titleMedium, color = Morado)
+                Text("Simula un gasto antes de hacerlo. No se guarda.", style = MaterialTheme.typography.bodySmall)
+            }
         }
     }
     Spacer(Modifier.height(8.dp))

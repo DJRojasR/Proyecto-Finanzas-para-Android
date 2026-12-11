@@ -62,6 +62,10 @@ data class Dashboard(
     /** Total guardado en todas las metas. */
     val savedInGoalsCents: Long,
     val week: PeriodSummary,
+    /** Plata para repartir al empezar el día (ya sin los pagos apartados). Puede ser negativa. */
+    val spendableCents: Long = 0,
+    /** Día hasta el que se reparte: tu próxima plata, o el 1 del mes siguiente si no hay fecha. */
+    val targetDate: java.time.LocalDate? = null,
 )
 
 data class GoalProgress(
@@ -335,6 +339,8 @@ object Calculator {
             fixedExceedsMoney = spendable < 0,
             savedInGoalsCents = savedInGoals,
             week = week(movements, today, zone),
+            spendableCents = spendable,
+            targetDate = target,
         )
     }
 

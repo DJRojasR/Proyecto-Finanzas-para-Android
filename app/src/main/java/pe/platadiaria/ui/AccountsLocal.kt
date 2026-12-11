@@ -9,7 +9,7 @@ import pe.platadiaria.data.AccountIds
  * Billeteras del usuario, disponibles en cualquier pantalla sin pasarlas a mano.
  * Se llenan en PlataApp (MainShell).
  */
-val LocalAccounts = compositionLocalOf { AccountIds.defaults }
+val LocalAccounts = compositionLocalOf { AccountIds.starter }
 
 /** Billeteras visibles (no archivadas). */
 @Composable

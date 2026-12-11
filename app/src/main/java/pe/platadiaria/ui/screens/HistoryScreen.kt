@@ -133,7 +133,7 @@ fun HistoryScreen(vm: FinanzasViewModel, nav: Nav) {
                     Row(Modifier.padding(horizontal = 4.dp)) {
                         Text(dayTitle(day), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
                         val spent = list.filter { it.type == MovementType.GASTO }.sumOf { it.amountCents }
-                        if (spent > 0) Text("-${soles(spent)}", style = MaterialTheme.typography.titleSmall, color = TextoSuave)
+                        if (spent > 0) Text("− ${soles(spent)}", style = MaterialTheme.typography.titleSmall, color = Rojo)
                     }
                     Spacer(Modifier.height(8.dp))
                     AppCard(Modifier.fillMaxWidth(), padding = 8.dp) {
@@ -184,7 +184,7 @@ fun MovementRow(m: Movement, onClick: () -> Unit) {
     val time = Instant.ofEpochMilli(m.timestamp).atZone(ZoneId.systemDefault())
     val (sign, color) = when (m.type) {
         MovementType.INGRESO -> "+" to Verde
-        MovementType.GASTO -> "-" to Texto
+        MovementType.GASTO -> "− " to Rojo
         MovementType.AHORRO -> "→ " to Morado
         MovementType.RETIRO -> "← " to Morado
         MovementType.TRANSFERENCIA -> "⇄ " to Azul

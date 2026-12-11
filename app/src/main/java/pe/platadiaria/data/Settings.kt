@@ -49,6 +49,9 @@ class SettingsRepository(context: Context) {
         lastClosedMonth = sp.getInt(K_LAST_CLOSED, 0),
         surplusSplitPreference = sp.getString(K_SURPLUS_PREF, null),
         streakFreezesAvailable = sp.getInt(K_STREAK_FREEZES, 0),
+        showDaily = sp.getBoolean(K_SHOW_DAILY, true),
+        introSeen = sp.getBoolean(K_INTRO_SEEN, false),
+        closeSnoozedUntil = sp.getLong(K_CLOSE_SNOOZE, 0),
     )
 
     fun setQuiz(answers: Map<String, String>, expenseOrder: List<String>, incomeOrder: List<String>) = edit {
@@ -97,6 +100,12 @@ class SettingsRepository(context: Context) {
     fun setSurplusSplitPreference(pref: String?) = edit {
         if (pref == null) remove(K_SURPLUS_PREF) else putString(K_SURPLUS_PREF, pref)
     }
+
+    fun setShowDaily(on: Boolean) = edit { putBoolean(K_SHOW_DAILY, on) }
+
+    fun markIntroSeen() = edit { putBoolean(K_INTRO_SEEN, true) }
+
+    fun snoozeClose(untilEpochDay: Long) = edit { putLong(K_CLOSE_SNOOZE, untilEpochDay) }
 
     fun setStreakFreezes(count: Int) = edit { putInt(K_STREAK_FREEZES, count.coerceIn(0, 2)) }
 
@@ -207,6 +216,9 @@ class SettingsRepository(context: Context) {
         const val K_LAST_CLOSED = "envelope_last_closed_month"
         const val K_SURPLUS_PREF = "surplus_split_preference"
         const val K_STREAK_FREEZES = "streak_freezes_available"
+        const val K_SHOW_DAILY = "show_daily"
+        const val K_INTRO_SEEN = "intro_seen"
+        const val K_CLOSE_SNOOZE = "close_snoozed_until"
         const val IDEA_SEPARATOR = "\n"
     }
 }

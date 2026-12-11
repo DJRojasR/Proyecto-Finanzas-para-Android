@@ -67,6 +67,15 @@ data class SettingsState(
      * seguidos en positivo, con un tope acumulado de 2 (ver [FinanzasViewModel.closeMonth]).
      */
     val streakFreezesAvailable: Int = 0,
+    /**
+     * true = Inicio y el aviso de la mañana muestran "Hoy puedes gastar S/ X" (con pronóstico y
+     * simulador). false = modo "solo sobres" del rediseño 2.0, sin monto diario. Se cambia en Ajustes.
+     */
+    val showDaily: Boolean = true,
+    /** La intro animada (moneda) solo se muestra la primera vez que se abre la app. */
+    val introSeen: Boolean = false,
+    /** "Decidir después" en el cierre de mes: no vuelve a aparecer solo hasta este día (epochDay). */
+    val closeSnoozedUntil: Long = 0,
 ) {
     val setupDone: Boolean get() = profile != null
 }

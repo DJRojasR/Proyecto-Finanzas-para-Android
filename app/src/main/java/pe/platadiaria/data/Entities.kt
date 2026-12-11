@@ -55,7 +55,17 @@ object AccountIds {
         else -> id
     }
 
-    /** Billeteras iniciales de un usuario nuevo. */
+    /**
+     * Billeteras iniciales de un usuario nuevo: solo Efectivo y una cuenta bancaria genérica,
+     * porque Yape/Plin no existen en todos los países. Cada quien agrega las suyas desde el catálogo
+     * o crea las propias (con su nombre, color e ícono).
+     */
+    val starter: List<Account> = listOf(
+        Account(EFECTIVO, 0, "Efectivo", AccountKind.CASH, "efectivo", 0),
+        Account(BANCO, 0, "Cuenta bancaria", AccountKind.BANK, "banco", 1),
+    )
+
+    /** Las 4 billeteras que traían las versiones hasta la 0.10 (solo para compatibilidad). */
     val defaults: List<Account> = listOf(
         Account(EFECTIVO, 0, "Efectivo", AccountKind.CASH, "efectivo", 0),
         Account(YAPE, 0, "Yape", AccountKind.WALLET, "yape", 1),
@@ -83,6 +93,10 @@ data class Account(
     val creditLimitCents: Long? = null,
     /** Solo tarjetas: día del mes en que hay que pagar. */
     val payDay: Int? = null,
+    /** Color elegido por el usuario (ARGB). null = el color del catálogo o del tipo. */
+    val colorArgb: Long? = null,
+    /** Ícono elegido por el usuario (ver Styles.accountIcons). null = el del catálogo o del tipo. */
+    val iconKey: String? = null,
 )
 
 @Entity(tableName = "movements")

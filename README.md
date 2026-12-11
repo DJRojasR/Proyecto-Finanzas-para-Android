@@ -1,4 +1,4 @@
-# Plata Diaria · Beta 0.9 → Rediseño 2.0
+# Plata Diaria · Beta 0.10 (diario + sobres)
 
 App Android (Kotlin + Jetpack Compose). Hasta la 0.9 te decía **cuánto puedes gastar hoy**. Desde el pivote 2.0 (en curso) cambia de filosofía: **sin monto diario fijo**, repartes tu ingreso en "sobres" por categoría y lo que sobra o falta se arregla entre categorías, no día a día.
 
@@ -8,7 +8,14 @@ App Android (Kotlin + Jetpack Compose). Hasta la 0.9 te decía **cuánto puedes 
 
 > Desde la 0.6 los datos **se conservan** al actualizar. Cada cambio de tablas en `data/` necesita una `Migration` en `AppDatabase.kt` (ver `MIGRATION_2_3`).
 
-## 🧭 Rediseño 2.0: sobres sin monto diario (en curso)
+## 🆕 0.10: "Hoy puedes gastar" + sobres, pronóstico y simulador
+Siguiendo las recomendaciones de producto (la identidad de la app es **ayudarte a decidir cuánto puedes gastar**), Inicio vuelve a mostrar el monto del día, pero **sin quitar los sobres**: los dos conviven. En **Ajustes → Mostrar "Hoy puedes gastar"** se puede apagar para el modo "solo sobres" del 2.0.
+- `domain/Forecast.kt`: `Forecast.dayStatus` (mensaje del día), `Forecast.simulate` ("¿Puedo comprarlo?"), `Forecast.project` (pronóstico hasta tu próxima plata con el promedio de gasto de los últimos 28 días, sin pagos fijos), `Insights.compute` (avisos inteligentes).
+- `ui/screens/DailyCards.kt`: `DailyHeroCard`, `ForecastCard`, `InsightsCard`, `SimulatorSheet`.
+- `Dashboard` ahora trae `spendableCents` y `targetDate`.
+- Pruebas nuevas: `simuladorYPronostico`, `alertasInteligentes` (24 en total).
+
+## 🧭 Rediseño 2.0: sobres por categoría
 Reemplaza la promesa "hoy puedes gastar S/ X" por presupuesto por categoría ("sobres"), sin presión diaria. Qué ya existe en el código y qué falta:
 
 **Ingreso y ahorro inicial** — ✅ hecho

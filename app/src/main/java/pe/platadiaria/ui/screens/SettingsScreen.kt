@@ -6,6 +6,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.mutableIntStateOf
@@ -82,6 +83,13 @@ fun SettingsScreen(vm: FinanzasViewModel, nav: Nav) {
     var nPay by remember(settings.notifPayments) { mutableStateOf(settings.notifPayments) }
     val context = LocalContext.current
     var notifGranted by remember { mutableStateOf(Notifier.hasPermission(context)) }
+    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
+        if (uri != null) {
+            vm.exportCsv(context.contentResolver, uri) { n ->
+                nav.toast(if (n >= 0) "Listo: exporté $n movimientos 📄" else "No se pudo guardar el archivo")
+            }
+        }
+    }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         vm.markNotifAsked()
         notifGranted = ok
@@ -155,6 +163,22 @@ fun SettingsScreen(vm: FinanzasViewModel, nav: Nav) {
                 "Puedes cambiar de estudiante a trabajador (o al revés). Tus movimientos, metas y billeteras no se borran.",
                 style = MaterialTheme.typography.bodySmall,
             )
+        }
+
+        Spacer(Modifier.height(4.dp))
+        AppCard(Modifier.fillMaxWidth()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Mostrar \"Hoy puedes gastar\"", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        if (settings.showDaily) "Inicio te dice cuánto gastar hoy, con pronóstico y \"¿Puedo comprarlo?\"."
+                        else "Modo solo sobres: Inicio muestra tus categorías del mes, sin monto diario.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                Switch(checked = settings.showDaily, onCheckedChange = vm::setShowDaily)
+            }
         }
 
         Spacer(Modifier.height(4.dp))
@@ -292,6 +316,32 @@ fun SettingsScreen(vm: FinanzasViewModel, nav: Nav) {
             }
         }
 
+        // Tus datos: exportar y respaldo
+        AppCard(Modifier.fillMaxWidth()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconTile(Look(Icons.Rounded.FileDownload, Morado), size = 44.dp)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Tus datos", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        "Descarga todos tus movimientos en un archivo que abre Excel o Google Sheets.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            PrimaryButton(
+                text = "Exportar movimientos (CSV)",
+                onClick = { exportLauncher.launch("plata-diaria-${java.time.LocalDate.now()}.csv") },
+            )
+            Spacer(Modifier.height(10.dp))
+            Text(
+                "Respaldo: si tienes activada la copia de seguridad de Google en tu celular (Ajustes de Android → Google → Copia de seguridad), " +
+                    "Android guarda tus datos de Plata Diaria y los recupera al instalar la app en un celular nuevo.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+
         AppCard(Modifier.fillMaxWidth(), onClick = { nav.go(Screen.PROXIMAMENTE) }) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconTile(Look(Icons.Rounded.AutoAwesome, Morado), size = 44.dp)
@@ -305,7 +355,7 @@ fun SettingsScreen(vm: FinanzasViewModel, nav: Nav) {
         }
 
         Text(
-            "Plata Diaria 0.9 beta · tus datos se guardan solo en este celular.",
+            "Plata Diaria 0.12 beta · tus datos se guardan solo en este celular.",
             style = MaterialTheme.typography.bodySmall,
         )
     }

@@ -320,7 +320,12 @@ class QuickParserTest {
         assertEquals(ScheduleType.WEEKLY, r.scheduleType)
         assertEquals(5L, r.scheduleValue)
         assertEquals(5000L, r.incomeCents)
-        assertEquals(mapOf("Comida" to 26000L, "Transporte" to 8667L), r.budgets)
+        // Desde los "sobres", el presupuesto no se adivina: solo lo que el usuario escribió
+        assertEquals(emptyMap<String, Long>(), r.budgets)
+        val conSobres = Questionnaire.build(
+            e + (Questionnaire.budgetKey("Comida") to "26000") + (Questionnaire.budgetKey("Delivery") to "0"),
+        )
+        assertEquals(mapOf("Comida" to 26000L), conSobres.budgets)
         assertEquals("laptop", r.goal?.iconKey)
         assertEquals(false, r.emergency)
         assertEquals(listOf("Padres", "Cachuelo"), r.incomeOrder)
@@ -349,7 +354,7 @@ class QuickParserTest {
         val ri = Questionnaire.build(mapOf("perfil" to "INDEPENDIENTE", "i_estabilidad" to "varian", "i_lugar" to "cliente", "i_dias" to "4", "i_colchon" to "poco"))
         assertEquals(ScheduleType.NONE, ri.scheduleType)
         assertEquals(6, ri.emergencyMonths)
-        assertEquals(mapOf("Transporte" to 26000L), ri.budgets)
+        assertEquals(emptyMap<String, Long>(), ri.budgets)
 
         // Guardar y leer respuestas
         assertEquals(e, Questionnaire.decode(Questionnaire.encode(e)))
@@ -362,5 +367,80 @@ class QuickParserTest {
         assertEquals(250L, Money.parseCents("2,5"))
         assertEquals("S/ 1,500.50", Money.format(150050))
         assertEquals("S/ 12", Money.short(1200))
+    }
+
+    @Test
+    fun simuladorYPronostico() {
+        val zone = ZoneOffset.UTC
+        val hoy = LocalDate.of(2026, 12, 7)
+        fun at(d: LocalDate) = d.atStartOfDay(zone).toInstant().toEpochMilli() + 3_600_000
+        // S/ 300 en efectivo, cobro en 10 días (17 dic) → S/ 30 al día
+        val settings = SettingsState(profile = Profile.ESTUDIANTE, scheduleType = ScheduleType.DATE, scheduleValue = hoy.plusDays(10).toEpochDay())
+        val acc = listOf(Account(id = AccountIds.EFECTIVO, initialCents = 30000, name = "Efectivo", kind = AccountKind.CASH))
+        val d = Calculator.dashboard(acc, emptyList(), settings, hoy, zone)
+        assertEquals(3000L, d.todayLimitCents)
+        assertEquals(DayMood.GENIAL, Forecast.dayStatus(d).mood)
+
+        // S/ 20: entra en lo de hoy
+        val s1 = Forecast.simulate(d, 2000)
+        assertEquals(Verdict.SI, s1.verdict)
+        assertEquals(1000L, s1.todayAfterCents)
+        // S/ 120: se puede, pero baja el resto de días: (300-120)/9 = 20
+        val s2 = Forecast.simulate(d, 12000)
+        assertEquals(Verdict.AJUSTA, s2.verdict)
+        assertEquals(3333L, s2.nextDaysBeforeCents)
+        assertEquals(2000L, s2.nextDaysAfterCents)
+        // S/ 350: no alcanza
+        val s3 = Forecast.simulate(d, 35000)
+        assertEquals(Verdict.NO, s3.verdict)
+        assertEquals(-5000L, s3.leftUntilIncomeCents)
+
+        // Gastó S/ 40 hoy → se pasó
+        val gastoHoy = Movement(type = MovementType.GASTO, amountCents = 4000, category = "Comida", description = "", accountId = AccountIds.EFECTIVO, timestamp = at(hoy))
+        val d2 = Calculator.dashboard(acc, listOf(gastoHoy), settings, hoy, zone)
+        assertEquals(DayMood.PASASTE, Forecast.dayStatus(d2).mood)
+
+        // Pronóstico: sin historia no hay datos; con 7 días a S/ 40 diarios va en rojo
+        assertEquals(false, Forecast.project(d, emptyList(), hoy, zone).enoughData)
+        val historia = (1..7).map { i ->
+            Movement(type = MovementType.GASTO, amountCents = 4000, category = "Comida", description = "", accountId = AccountIds.EFECTIVO, timestamp = at(hoy.minusDays(i.toLong())))
+        }
+        val acc2 = listOf(acc[0].copy(initialCents = 30000 + 28000)) // saldo de hoy sigue siendo S/ 300
+        val d3 = Calculator.dashboard(acc2, historia, settings, hoy, zone)
+        val p = Forecast.project(d3, historia, hoy, zone)
+        assertEquals(true, p.enoughData)
+        assertEquals(4000L, p.avgDailyCents)
+        assertEquals(30000L - 40000L, p.projectedCents) // 10 días × S/ 40 = S/ 400
+        assertEquals(hoy.plusDays(7), p.runOutDate)
+    }
+
+    @Test
+    fun alertasInteligentes() {
+        val zone = ZoneOffset.UTC
+        val hoy = LocalDate.of(2026, 12, 20)
+        fun g(daysAgo: Long, cents: Long, cat: String = "Comida") = Movement(
+            type = MovementType.GASTO, amountCents = cents, category = cat, description = "", accountId = AccountIds.EFECTIVO,
+            timestamp = hoy.minusDays(daysAgo).atStartOfDay(zone).toInstant().toEpochMilli() + 1000,
+        )
+        // 4 semanas anteriores: S/ 50 por semana en Delivery; esta semana S/ 120
+        val movs = (7L..34L step 7).map { g(it, 5000, "Delivery") } + listOf(g(1, 6000, "Delivery"), g(2, 6000, "Delivery"))
+        val ins = Insights.compute(movs, hoy, zone)
+        assertEquals(true, ins.any { !it.good && it.text.contains("Delivery") })
+    }
+
+    @Test
+    fun exportarCsv() {
+        val zone = ZoneOffset.UTC
+        val ts = LocalDate.of(2026, 12, 8).atTime(13, 5).atZone(zone).toInstant().toEpochMilli()
+        val movs = listOf(
+            Movement(type = MovementType.GASTO, amountCents = 1250, category = "Comida", description = "Menú, con \"refresco\"", accountId = AccountIds.EFECTIVO, timestamp = ts),
+            Movement(type = MovementType.INGRESO, amountCents = 50000, category = "Padres", description = "Propina", accountId = AccountIds.BANCO, timestamp = ts),
+        )
+        val csv = CsvExport.build(movs, zone) { if (it == AccountIds.EFECTIVO) "Efectivo" else "Banco" }
+        val lines = csv.trimEnd().split("\r\n")
+        assertEquals(3, lines.size)
+        assertEquals("2026-12-08,13:05,Gasto,Comida,\"Menú, con \"\"refresco\"\"\",Efectivo,,-12.50", lines[1])
+        assertEquals("2026-12-08,13:05,Ingreso,Padres,Propina,Banco,,500.00", lines[2])
+        assertEquals("-0.05", CsvExport.amount(-5))
     }
 }

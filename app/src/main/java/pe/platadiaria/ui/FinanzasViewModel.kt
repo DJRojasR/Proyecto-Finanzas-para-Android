@@ -3,10 +3,14 @@ package pe.platadiaria.ui
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import pe.platadiaria.data.Account
@@ -49,6 +53,17 @@ class FinanzasViewModel(app: Application) : AndroidViewModel(app) {
 
     val settings: StateFlow<SettingsState> = settingsRepo.state
 
+    /**
+     * Qué tablas ya llegaron de la base de datos. Los StateFlow arrancan con listas vacías y la BD
+     * responde un instante después: el cierre de mes tiene que esperar los datos reales, si no
+     * cerraría el mes con 0 movimientos o pisaría los sobres ya guardados.
+     */
+    private val loaded = MutableStateFlow(emptySet<String>())
+
+    private fun <T> Flow<T>.track(key: String): Flow<T> = onEach {
+        if (key !in loaded.value) loaded.value = loaded.value + key
+    }
+
     /** Todas las billeteras (incluye archivadas; las pantallas filtran). */
     val accounts: StateFlow<List<Account>> =
         db.accountDao().observeAll().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
@@ -56,11 +71,13 @@ class FinanzasViewModel(app: Application) : AndroidViewModel(app) {
     init {
         // Usuario nuevo: crea las billeteras por defecto (Efectivo, Yape, Plin, Banco).
         viewModelScope.launch {
-            if (db.accountDao().count() == 0) db.accountDao().upsertAll(AccountIds.defaults)
+            if (db.accountDao().count() == 0) db.accountDao().upsertAll(AccountIds.starter)
         }
         // Avisos diarios: se programan una vez (si ya estaban, se mantienen).
         NotifScheduler.schedule(app, settingsRepo.state.value, replace = false)
-        checkMonthClose()
+        // OJO: checkMonthClose() NO va aquí. Este init corre antes de que existan movements,
+        // categoryAllocations, etc. (Kotlin inicializa en el orden del archivo) y la app se cerraba
+        // al abrir con NullPointerException. Se llama en el init del final de la clase.
     }
 
     fun accountName(id: String): String = accounts.value.firstOrNull { it.id == id }?.name ?: AccountIds.label(id)
@@ -72,20 +89,20 @@ class FinanzasViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     val movements: StateFlow<List<Movement>> =
-        db.movementDao().observeAll().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+        db.movementDao().observeAll().track("movements").stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val debts: StateFlow<List<Debt>> =
         db.debtDao().observeAll().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     private val goalList: StateFlow<List<Goal>> =
-        db.goalDao().observeAll().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+        db.goalDao().observeAll().track("goals").stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val goals: StateFlow<List<GoalProgress>> =
         combine(goalList, movements) { g, m -> Calculator.goals(g, m) }
             .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val recurring: StateFlow<List<RecurringPayment>> =
-        db.recurringDao().observeAll().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+        db.recurringDao().observeAll().track("recurring").stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val dashboard: StateFlow<Dashboard> =
         combine(accounts, movements, settings, recurring) { a, m, s, r -> Calculator.dashboard(a, m, s, recurring = r) }
@@ -101,13 +118,13 @@ class FinanzasViewModel(app: Application) : AndroidViewModel(app) {
         db.incomeSourceDao().observeAll().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val categoryAllocations: StateFlow<List<CategoryAllocation>> =
-        db.categoryAllocationDao().observeAll().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+        db.categoryAllocationDao().observeAll().track("allocations").stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val envelopeAdjustments: StateFlow<List<EnvelopeAdjustment>> =
-        db.envelopeAdjustmentDao().observeAll().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+        db.envelopeAdjustmentDao().observeAll().track("adjustments").stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val monthCloses: StateFlow<List<MonthClose>> =
-        db.monthCloseDao().observeAll().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+        db.monthCloseDao().observeAll().track("closes").stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     /** Cierres de mes cuyo sobrante/déficit el usuario todavía no decidió a dónde va. */
     val pendingCloses: StateFlow<List<MonthClose>> =
@@ -220,6 +237,8 @@ class FinanzasViewModel(app: Application) : AndroidViewModel(app) {
         currentCents: Long,
         creditLimitCents: Long? = null,
         payDay: Int? = null,
+        colorArgb: Long? = null,
+        iconKey: String? = null,
     ) {
         if (name.isBlank()) return
         val order = (accounts.value.maxOfOrNull { it.sortOrder } ?: 0) + 1
@@ -235,6 +254,8 @@ class FinanzasViewModel(app: Application) : AndroidViewModel(app) {
                         sortOrder = order,
                         creditLimitCents = creditLimitCents,
                         payDay = payDay,
+                        colorArgb = colorArgb,
+                        iconKey = iconKey,
                     ),
                 ),
             )
@@ -264,6 +285,16 @@ class FinanzasViewModel(app: Application) : AndroidViewModel(app) {
     // ---------- Presupuesto, gratificación, CTS, fondo de emergencia ----------
 
     fun setBudgets(budgets: Map<String, Long>) = settingsRepo.setBudgets(budgets)
+
+    fun setShowDaily(on: Boolean) = settingsRepo.setShowDaily(on)
+
+    /** Avisos de la campanita que ya se vieron en esta sesión (para apagar el globito rojo). */
+    private val _seenAlerts = MutableStateFlow(emptySet<String>())
+    val seenAlerts: StateFlow<Set<String>> = _seenAlerts
+
+    fun markAlertsSeen(keys: Collection<String>) {
+        _seenAlerts.value = _seenAlerts.value + keys
+    }
 
     // ---------- Fuentes de ingreso ----------
 
@@ -336,6 +367,8 @@ class FinanzasViewModel(app: Application) : AndroidViewModel(app) {
      */
     private fun checkMonthClose() {
         viewModelScope.launch {
+            // Espera a que la BD entregue los datos reales (ver [loaded]).
+            loaded.first { it.containsAll(MONTH_CLOSE_TABLES) }
             val s = settings.value
             if (s.profile == null) return@launch
             val today = LocalDate.now()
@@ -631,6 +664,62 @@ class FinanzasViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // ---------- Deshacer el último registro (botón en el aviso flotante) ----------
+
+    private val _undoable = MutableStateFlow<List<Long>>(emptyList())
+    /** Ids del último gasto/ingreso/movimiento guardado que todavía se puede deshacer. */
+    val undoable: StateFlow<List<Long>> = _undoable
+
+    fun clearUndo() {
+        _undoable.value = emptyList()
+    }
+
+    fun undoLastSave(onDone: () -> Unit = {}) {
+        val ids = _undoable.value
+        if (ids.isEmpty()) return
+        _undoable.value = emptyList()
+        viewModelScope.launch {
+            db.movementDao().deleteByIds(ids)
+            onDone()
+        }
+    }
+
+    // ---------- Tus datos: exportar a CSV ----------
+
+    /**
+     * Escribe todos los movimientos en un CSV que abre Excel/Google Sheets (UTF-8 con BOM para las
+     * tildes). Los gastos van en negativo. Devuelve cuántas filas escribió, o -1 si falló.
+     */
+    fun exportCsv(resolver: android.content.ContentResolver, uri: android.net.Uri, onDone: (Int) -> Unit) {
+        val list = movements.value.sortedBy { it.timestamp }
+        val names = accounts.value.associate { it.id to it.name }
+        viewModelScope.launch {
+            val ok = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching {
+                    val out = resolver.openOutputStream(uri) ?: error("sin archivo")
+                    out.use {
+                        it.write(byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()))
+                        it.write(
+                            pe.platadiaria.domain.CsvExport.build(list) { id -> names[id] ?: AccountIds.label(id) }
+                                .toByteArray(Charsets.UTF_8),
+                        )
+                    }
+                }.isSuccess
+            }
+            onDone(if (ok) list.size else -1)
+        }
+    }
+
+    // ---------- Intro y cierre de mes ----------
+
+    fun markIntroSeen() = settingsRepo.markIntroSeen()
+
+    /** "Decidir después": el cierre de mes no vuelve a aparecer solo hasta mañana (queda en la campanita). */
+    fun snoozeClose() = settingsRepo.snoozeClose(LocalDate.now().plusDays(1).toEpochDay())
+
+    /** Desde la campanita: volver a mostrar el cierre de mes ahora. */
+    fun unsnoozeClose() = settingsRepo.snoozeClose(0)
+
     fun addMovement(
         type: MovementType,
         cents: Long,
@@ -643,7 +732,7 @@ class FinanzasViewModel(app: Application) : AndroidViewModel(app) {
     ) {
         if (cents <= 0) return
         viewModelScope.launch {
-            db.movementDao().insertAll(
+            _undoable.value = db.movementDao().insertAll(
                 listOf(
                     Movement(
                         type = type,
@@ -664,7 +753,7 @@ class FinanzasViewModel(app: Application) : AndroidViewModel(app) {
     fun addTransfer(cents: Long, from: String, to: String, note: String, timestamp: Long = System.currentTimeMillis()) {
         if (cents <= 0 || from == to) return
         viewModelScope.launch {
-            db.movementDao().insertAll(
+            _undoable.value = db.movementDao().insertAll(
                 listOf(
                     Movement(
                         type = MovementType.TRANSFERENCIA,
@@ -817,6 +906,15 @@ class FinanzasViewModel(app: Application) : AndroidViewModel(app) {
     fun toggleRoadmap(id: String) = settingsRepo.toggleRoadmap(id)
     fun addIdea(text: String) = settingsRepo.addIdea(text)
     fun removeIdea(index: Int) = settingsRepo.removeIdea(index)
+
+    // Tiene que ser el ÚLTIMO bloque de la clase: aquí ya están creados todos los StateFlow.
+    init {
+        checkMonthClose()
+    }
+
+    private companion object {
+        val MONTH_CLOSE_TABLES = setOf("movements", "goals", "recurring", "allocations", "adjustments", "closes")
+    }
 }
 
 /** A dónde puede ir un ingreso ocasional que estaba "sin asignar". */

@@ -87,6 +87,18 @@ val doneInThisVersion = listOf(
     "Mi plan de gastos: cuánto gastas al día, semana o mes en cada cosa (0.8)",
     "Notificaciones: mañana, noche, pagos por vencer, gratificación y CTS (0.8)",
     "Cuestionario interactivo por perfil (estudiante, trabajador, independiente) que arma la app (0.9)",
+    "Sobres por categoría, fuentes de ingreso, cierre de mes y racha con congelamientos (2.0)",
+    "Inicio claro: \"Hoy puedes gastar\" en grande, con un mensaje según cómo vas (0.10)",
+    "¿Puedo comprarlo?: escribe un precio y mira cómo te deja hoy y los próximos días (0.10)",
+    "Pronóstico: con cuánto llegas a tu próxima plata si sigues a tu ritmo (0.10)",
+    "Avisos inteligentes: gastas más de lo normal en algo, vas mejor que el mes pasado (0.10)",
+    "Interruptor en Ajustes para usar solo sobres, sin monto diario (0.10)",
+    "Campanita de avisos al lado de Ajustes (0.10)",
+    "Billeteras personalizables: tu nombre, color e ícono; Yape y Plin ya no vienen por defecto (0.11)",
+    "Exportar movimientos a CSV (Excel / Google Sheets) desde Ajustes (0.12)",
+    "Deshacer después de guardar un gasto o ingreso (0.12)",
+    "Cierre de mes con \"Decidir después\" (0.12)",
+    "La animación de entrada solo la primera vez y colores con mejor contraste (0.12)",
 )
 
 val roadmap = listOf(

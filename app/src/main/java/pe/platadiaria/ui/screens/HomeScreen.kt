@@ -10,6 +10,8 @@ import androidx.compose.material.icons.rounded.SouthWest
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.graphics.graphicsLayer
 import pe.platadiaria.domain.Calculator
+import pe.platadiaria.domain.Forecast
+import pe.platadiaria.domain.Insights
 import pe.platadiaria.ui.theme.VerdeSuave
 import java.time.LocalDate
 import androidx.compose.material.icons.rounded.SwapHoriz
@@ -47,6 +49,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import pe.platadiaria.data.Account
 import pe.platadiaria.data.AccountKind
 import pe.platadiaria.domain.ExtraKind
+import pe.platadiaria.domain.Envelopes
 import pe.platadiaria.domain.Extras
 import pe.platadiaria.domain.PeriodSummary
 import pe.platadiaria.ui.activeAccounts
@@ -138,8 +141,6 @@ import pe.platadiaria.ui.corto
 import pe.platadiaria.ui.soles
 import pe.platadiaria.ui.theme.MoradoDegradado
 import pe.platadiaria.ui.theme.MoradoSuave
-import pe.platadiaria.ui.theme.NocheClaro
-import pe.platadiaria.ui.theme.NocheDegradado
 import pe.platadiaria.ui.theme.TextoSuave
 import pe.platadiaria.ui.theme.Verde
 
@@ -156,6 +157,8 @@ fun HomeScreen(vm: FinanzasViewModel, nav: Nav) {
     val profile = settings.profile ?: Profile.ESTUDIANTE
     var showIncome by rememberSaveable { mutableStateOf(false) }
     var planExtra by remember { mutableStateOf<ExtraKind?>(null) }
+    val projection = remember(dash, movements) { Forecast.project(dash, movements) }
+    val insights = remember(movements) { Insights.compute(movements) }
     val month = remember(movements) { Calculator.month(movements, LocalDate.now()) }
 
     // Permiso de notificaciones (Android 13+)
@@ -175,6 +178,27 @@ fun HomeScreen(vm: FinanzasViewModel, nav: Nav) {
         }
     }
 
+    // Campanita: avisos dentro de la app
+    val seenAlerts by vm.seenAlerts.collectAsState()
+    val pendingCloses by vm.pendingCloses.collectAsState()
+    var alertsOpen by remember { mutableStateOf(false) }
+    val alerts = buildAlerts(
+        dash = dash,
+        settings = settings,
+        projection = projection,
+        insights = insights,
+        envelopes = envelopes,
+        unassignedCount = unassigned.size,
+        recurring = recurring,
+        accounts = accounts,
+        movements = movements,
+        nav = nav,
+        onPlanExtra = { planExtra = it },
+        pendingCloseCount = pendingCloses.size,
+        onOpenClose = vm::unsnoozeClose,
+    )
+    val newAlerts = alerts.count { it.key !in seenAlerts }
+
     val enter = rememberEntranceState()
 
     LazyColumn(
@@ -182,7 +206,18 @@ fun HomeScreen(vm: FinanzasViewModel, nav: Nav) {
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 120.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
-        item { Box(Modifier.entrance(enter, 0)) { Header(settings.userName, profile, nav) } }
+        item {
+            Box(Modifier.entrance(enter, 0)) {
+                Header(
+                    settings.userName, profile, nav,
+                    alertCount = newAlerts,
+                    onBell = {
+                        vm.markAlertsSeen(alerts.map { it.key })
+                        alertsOpen = true
+                    },
+                )
+            }
+        }
         if (settings.currentStreak > 0) {
             item {
                 Box(Modifier.entrance(enter, 1)) {
@@ -199,16 +234,24 @@ fun HomeScreen(vm: FinanzasViewModel, nav: Nav) {
                 }
             }
         }
-        item {
+        if (settings.showDaily) item {
             Box(Modifier.entrance(enter, 1)) {
-                HeroCard(
+                DailyHeroCard(
                     dash,
-                    profile,
-                    envelopes,
+                    nextIncomeLabel = Profiles.nextIncomeName(profile).replaceFirstChar { it.uppercase() },
                     onScheduleClick = { nav.openSheet(SheetKind.SCHEDULE) },
-                    onSeeEnvelopes = { nav.go(Screen.METAS) },
                 )
             }
+        }
+        if (settings.showDaily && movements.isNotEmpty()) {
+            item {
+                Box(Modifier.entrance(enter, 2)) {
+                    ForecastCard(projection, hasSchedule = dash.nextIncome != null, todayLimitCents = dash.todayLimitCents)
+                }
+            }
+        }
+        if (insights.isNotEmpty()) {
+            item { Box(Modifier.entrance(enter, 2)) { InsightsCard(insights.take(3)) } }
         }
 
         val payday = Calculator.pendingSalaryDay(settings, movements)
@@ -245,11 +288,9 @@ fun HomeScreen(vm: FinanzasViewModel, nav: Nav) {
             }
         }
 
-        if (envelopes.isNotEmpty()) {
-            item {
-                Box(Modifier.entrance(enter, 2)) {
-                    EnvelopeRingsCard(envelopes, onSeeAll = { nav.go(Screen.METAS) })
-                }
+        item {
+            Box(Modifier.entrance(enter, 2)) {
+                EnvelopeRingsCard(envelopes, onSeeAll = { nav.go(Screen.METAS) })
             }
         }
 
@@ -358,6 +399,18 @@ fun HomeScreen(vm: FinanzasViewModel, nav: Nav) {
             onDone = { msg -> planExtra = null; nav.toast(msg) },
         )
     }
+
+    if (alertsOpen) {
+        AlertsSheet(
+            alerts = alerts,
+            settings = settings,
+            permissionGranted = notifGranted,
+            onAskPermission = { askNotifications() },
+            onOpenSettings = { nav.go(Screen.AJUSTES) },
+            onDismiss = { alertsOpen = false },
+        )
+    }
+
 }
 
 
@@ -453,7 +506,7 @@ private fun AssignIncomeDialog(
  * Tocar el avatar o el engranaje abre Ajustes.
  */
 @Composable
-private fun Header(userName: String, profile: Profile, nav: Nav) {
+private fun Header(userName: String, profile: Profile, nav: Nav, alertCount: Int, onBell: () -> Unit) {
     val now = java.time.LocalTime.now()
     val greeting = when (now.hour) {
         in 5..11 -> "Buenos días"
@@ -545,157 +598,9 @@ private fun Header(userName: String, profile: Profile, nav: Nav) {
                 Text(dateText, style = MaterialTheme.typography.bodySmall, color = TextoSuave, maxLines = 1)
             }
             Spacer(Modifier.width(8.dp))
+            BellButton(alertCount, onClick = onBell)
+            Spacer(Modifier.width(8.dp))
             CircleIconButton(Icons.Rounded.Settings, "Ajustes", onClick = { nav.go(Screen.AJUSTES) })
-        }
-    }
-}
-
-/**
- * Resumen de sobres dentro de la tarjeta oscura: reemplaza la antigua promesa de "límite diario"
- * por cuánto queda este mes repartido en categorías, destacando las más ajustadas.
- */
-@Composable
-private fun EnvelopesHeroSummary(envelopes: List<EnvelopeLine>, daysLeft: Int, onSeeAll: () -> Unit) {
-    val white70 = Color.White.copy(alpha = 0.7f)
-
-    if (envelopes.isEmpty()) {
-        Text("Aún no tienes sobres este mes", color = white70, style = MaterialTheme.typography.titleMedium)
-        Spacer(Modifier.height(6.dp))
-        Text("Ponle presupuesto a tus categorías para ver cuánto te queda.", color = Color.White, style = MaterialTheme.typography.bodyMedium)
-        Spacer(Modifier.height(14.dp))
-        Row(
-            Modifier
-                .clip(RoundedCornerShape(50))
-                .background(Color.White.copy(alpha = 0.12f))
-                .clickable(onClick = onSeeAll)
-                .padding(horizontal = 14.dp, vertical = 8.dp),
-        ) {
-            Text("Crear sobres ›", color = Color.White, style = MaterialTheme.typography.labelLarge)
-        }
-        return
-    }
-
-    val totalAllocated = envelopes.sumOf { it.allocatedCents + it.adjustInCents - it.adjustOutCents }
-    val totalSpent = envelopes.sumOf { it.spentCents }
-    val totalAvailable = totalAllocated - totalSpent
-    val over = totalAvailable < 0
-    // Las más ajustadas: primero las que ya se pasaron; si ninguna, las con menos disponible.
-    val tight = envelopes.filter { it.over }.ifEmpty { envelopes.sortedBy { it.availableCents }.take(2) }.take(3)
-
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            if (over) "Te pasaste este mes" else "Te queda este mes",
-            color = white70,
-            style = MaterialTheme.typography.titleMedium,
-            modifier = Modifier.weight(1f),
-        )
-        Badge(
-            if (daysLeft == 1) "1 día" else "$daysLeft días",
-            color = Color.White,
-            background = NocheClaro,
-        )
-    }
-    Spacer(Modifier.height(6.dp))
-    AnimatedAmountText(
-        if (over) -totalAvailable else totalAvailable,
-        color = if (over) Color(0xFFFF8FA3) else Color.White,
-    )
-    Spacer(Modifier.height(14.dp))
-    val fraction = if (totalAllocated <= 0) (if (totalSpent > 0) 1f else 0f)
-    else (totalSpent.toFloat() / totalAllocated).coerceIn(0f, 1f)
-    ProgressBar(
-        fraction,
-        height = 14.dp,
-        track = NocheClaro,
-        brush = if (over) Brush.horizontalGradient(listOf(Color(0xFFFF6B8B), Color(0xFFE5484D))) else MoradoDegradado,
-    )
-    Spacer(Modifier.height(10.dp))
-    tight.forEach { line ->
-        Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                if (line.category == Categories.OTROS_GASTOS) "Otros" else line.category,
-                color = white70,
-                style = MaterialTheme.typography.bodySmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            Text(
-                (if (line.availableCents >= 0) "+" else "") + soles(line.availableCents),
-                color = if (line.over) Color(0xFFFF8FA3) else Color.White,
-                style = MaterialTheme.typography.bodySmall,
-                fontWeight = FontWeight.SemiBold,
-            )
-        }
-    }
-    Spacer(Modifier.height(4.dp))
-    Text(
-        "Ver todos tus sobres ›",
-        color = Color.White,
-        style = MaterialTheme.typography.bodySmall,
-        modifier = Modifier.clickable(onClick = onSeeAll),
-    )
-}
-
-/** Tarjeta oscura principal: la promesa de la app. */
-@Composable
-private fun HeroCard(
-    dash: Dashboard,
-    profile: Profile,
-    envelopes: List<EnvelopeLine>,
-    onScheduleClick: () -> Unit,
-    onSeeEnvelopes: () -> Unit,
-) {
-    val white70 = Color.White.copy(alpha = 0.7f)
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(28.dp))
-            .background(NocheDegradado)
-            .padding(20.dp),
-    ) {
-        EnvelopesHeroSummary(envelopes, dash.daysLeft, onSeeEnvelopes)
-
-        Spacer(Modifier.height(16.dp))
-        Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.1f)))
-        Spacer(Modifier.height(14.dp))
-
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Tienes", color = white70, style = MaterialTheme.typography.bodySmall)
-                Text(soles(dash.totalAvailableCents), color = Color.White, style = MaterialTheme.typography.titleMedium)
-            }
-            Column(
-                Modifier
-                    .clip(RoundedCornerShape(14.dp))
-                    .clickable(onClick = onScheduleClick)
-                    .padding(4.dp),
-                horizontalAlignment = Alignment.End,
-            ) {
-                Text(Profiles.nextIncomeName(profile).replaceFirstChar { it.uppercase() }, color = white70, style = MaterialTheme.typography.bodySmall)
-                val next = dash.nextIncome
-                Text(
-                    when {
-                        dash.nextIncomeOutdated -> "Actualiza la fecha ›"
-                        next != null -> next.corto()
-                        else -> "Fin de mes ›"
-                    },
-                    color = Color.White,
-                    style = MaterialTheme.typography.titleMedium,
-                )
-            }
-        }
-        if (dash.creditDebtCents > 0) {
-            Spacer(Modifier.height(8.dp))
-            Text("Ya descontamos ${soles(dash.creditDebtCents)} que debes en tarjetas.", color = white70, style = MaterialTheme.typography.bodySmall)
-        }
-        if (dash.fixedPendingCents > 0) {
-            Spacer(Modifier.height(8.dp))
-            Text("Ya apartamos ${soles(dash.fixedPendingCents)} para pagos que vencen antes de tu próxima plata.", color = white70, style = MaterialTheme.typography.bodySmall)
-        }
-        if (dash.fixedExceedsMoney) {
-            Spacer(Modifier.height(4.dp))
-            Text("Ojo: tus pagos fijos son más que tu dinero.", color = Color(0xFFFF8FA3), style = MaterialTheme.typography.bodySmall)
         }
     }
 }
@@ -1165,8 +1070,26 @@ fun dueText(status: DueStatus, due: LocalDate, today: LocalDate): String = when 
 @Composable
 private fun EnvelopeRingsCard(lines: List<EnvelopeLine>, onSeeAll: () -> Unit) {
     AppCard(Modifier.fillMaxWidth(), onClick = onSeeAll) {
-        Text("Tus sobres este mes", style = MaterialTheme.typography.titleMedium)
-        Text("Toca para ver el detalle en Metas", style = MaterialTheme.typography.bodySmall)
+        if (lines.isEmpty()) {
+            Text("Tus sobres del mes", style = MaterialTheme.typography.titleMedium)
+            Text("Ponle presupuesto a tus categorías para ver cuánto te queda en cada una.", style = MaterialTheme.typography.bodySmall)
+            Spacer(Modifier.height(10.dp))
+            Text("Crear sobres ›", style = MaterialTheme.typography.labelLarge, color = Morado)
+            return@AppCard
+        }
+        val allocated = lines.sumOf { it.allocatedCents + it.adjustInCents - it.adjustOutCents }
+        val left = lines.sumOf { it.availableCents }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Tus sobres este mes", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    if (left >= 0) "Te quedan ${soles(left)} de ${soles(allocated)}" else "Te pasaste ${soles(-left)} en total",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (left >= 0) TextoSuave else Rojo,
+                )
+            }
+            Text("Ver ›", style = MaterialTheme.typography.labelLarge, color = Morado)
+        }
         Spacer(Modifier.height(12.dp))
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             lines.forEach { line -> EnvelopeRing(line) }
@@ -1214,4 +1137,108 @@ private fun EnvelopeRing(line: EnvelopeLine) {
             maxLines = 1,
         )
     }
+}
+
+
+/** Arma la lista de avisos de la campanita con lo que ya calcula Inicio. Lo urgente va primero. */
+private fun buildAlerts(
+    dash: Dashboard,
+    settings: pe.platadiaria.data.SettingsState,
+    projection: pe.platadiaria.domain.Projection,
+    insights: List<pe.platadiaria.domain.Insight>,
+    envelopes: List<EnvelopeLine>,
+    unassignedCount: Int,
+    recurring: List<pe.platadiaria.data.RecurringPayment>,
+    accounts: List<pe.platadiaria.data.Account>,
+    movements: List<Movement>,
+    nav: Nav,
+    onPlanExtra: (ExtraKind) -> Unit,
+    pendingCloseCount: Int,
+    onOpenClose: () -> Unit,
+): List<AppAlert> {
+    val today = LocalDate.now()
+    val out = mutableListOf<AppAlert>()
+
+    if (pendingCloseCount > 0) {
+        out += AppAlert(
+            "cierre-$pendingCloseCount-$today", "📅", "Cierre de mes pendiente",
+            "Decide a dónde va lo que te sobró (o de dónde cubrir lo que faltó) el mes pasado.",
+            AlertTone.ATENCION,
+            action = "Decidir ahora", onTap = onOpenClose,
+        )
+    }
+
+    if (settings.showDaily && dash.remainingTodayCents < 0) {
+        out += AppAlert(
+            "pasaste-$today", "😬", "Te pasaste hoy",
+            "Gastaste ${soles(-dash.remainingTodayCents)} más que tu límite. Mañana tu límite baja un poco.",
+            AlertTone.URGENTE,
+        )
+    }
+    if (settings.showDaily && projection.enoughData && projection.projectedCents < 0) {
+        out += AppAlert(
+            "pronostico-$today", "⚠️", "A tu ritmo no llegas",
+            "Te faltarían ${soles(-projection.projectedCents)} para tu próxima plata. Gasta máximo ${soles(dash.todayLimitCents)} al día.",
+            AlertTone.URGENTE,
+        )
+    }
+    Recurring.dueSoon(recurring, today).forEach { r ->
+        val due = Recurring.nextDue(r, today)
+        val status = Recurring.status(r, today)
+        out += AppAlert(
+            "pago-${r.id}-$due", "🧾", r.name,
+            "${dueText(status, due, today)} · ${soles(r.amountCents)}",
+            if (status == DueStatus.VENCIDO) AlertTone.URGENTE else AlertTone.ATENCION,
+            action = "Ver pagos", onTap = nav.openPayments,
+        )
+    }
+    Calculator.cardsDue(accounts, dash.balances, today).forEach { (card, debt, due) ->
+        out += AppAlert(
+            "tarjeta-${card.id}-$due", "💳", "Pago de ${card.name}",
+            "Debes ${soles(debt)} · vence el ${due.corto().lowercase()}",
+            AlertTone.ATENCION,
+            action = "Pagar tarjeta",
+            onTap = { nav.quickAdd(QuickAddRequest(MovementType.TRANSFERENCIA, toAccountId = card.id, presetCents = debt)) },
+        )
+    }
+    envelopes.filter { it.over && it.category != Categories.SIN_ASIGNAR }.forEach { e ->
+        out += AppAlert(
+            "sobre-${e.category}-${Envelopes.yyyymm(today)}", "📦", "Sobre de ${e.category} en rojo",
+            "Te pasaste ${soles(-e.availableCents)}. Puedes cubrirlo con lo que sobra en otro sobre.",
+            AlertTone.ATENCION,
+            action = "Ver sobres", onTap = { nav.go(Screen.METAS) },
+        )
+    }
+    Calculator.pendingSalaryDay(settings, movements)?.let { day ->
+        out += AppAlert(
+            "sueldo-$day", "💰", "¡Hoy es día de pago!",
+            "Registra tu sueldo para que tus números estén al día.",
+            AlertTone.BUENO,
+            action = "Registrar", onTap = { nav.quickAdd(QuickAddRequest(MovementType.INGRESO, "Sueldo")) },
+        )
+    }
+    Extras.pending(settings, movements)?.let { kind ->
+        out += AppAlert(
+            "extra-${kind.name}-${today.year}", "🎁", "Este mes llega tu ${Extras.title(kind).lowercase()}",
+            "Decide antes cómo repartirla entre ahorro, metas y gustos.",
+            AlertTone.INFO,
+            action = "Planear", onTap = { onPlanExtra(kind) },
+        )
+    }
+    if (unassignedCount > 0) {
+        out += AppAlert(
+            "sin-asignar-$unassignedCount-$today", "📥",
+            if (unassignedCount == 1) "1 ingreso sin repartir" else "$unassignedCount ingresos sin repartir",
+            "Decide a qué sobre o meta va esa plata.",
+            AlertTone.INFO,
+        )
+    }
+    insights.forEach { i ->
+        out += AppAlert(
+            "insight-${i.text.hashCode()}-$today", i.emoji, if (i.good) "Buena noticia" else "Para que sepas",
+            i.text,
+            if (i.good) AlertTone.BUENO else AlertTone.ATENCION,
+        )
+    }
+    return out.sortedBy { it.tone.ordinal }
 }

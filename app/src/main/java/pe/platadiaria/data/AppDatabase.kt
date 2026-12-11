@@ -38,7 +38,10 @@ interface MovementDao {
     fun observeAll(): Flow<List<Movement>>
 
     @Insert
-    suspend fun insertAll(movements: List<Movement>)
+    suspend fun insertAll(movements: List<Movement>): List<Long>
+
+    @Query("DELETE FROM movements WHERE id IN (:ids)")
+    suspend fun deleteByIds(ids: List<Long>)
 
     @Update
     suspend fun update(movement: Movement)
@@ -260,12 +263,28 @@ val MIGRATION_5_6 = object : Migration(5, 6) {
     }
 }
 
+/** Versión 6 → 7: color e ícono personalizables en cada billetera. */
+val MIGRATION_6_7 = object : Migration(6, 7) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `accounts` ADD COLUMN `colorArgb` INTEGER")
+        db.execSQL("ALTER TABLE `accounts` ADD COLUMN `iconKey` TEXT")
+        // Yape y Plin ya no vienen por defecto (no existen en todos los países). Se quitan solo si
+        // nunca se usaron: saldo inicial 0 y sin movimientos ni pagos fijos. Si se usaron, se quedan.
+        db.execSQL(
+            "DELETE FROM `accounts` WHERE `id` IN ('YAPE', 'PLIN') AND `initialCents` = 0 " +
+                "AND `id` NOT IN (SELECT `accountId` FROM `movements`) " +
+                "AND `id` NOT IN (SELECT `toAccountId` FROM `movements` WHERE `toAccountId` IS NOT NULL) " +
+                "AND `id` NOT IN (SELECT `accountId` FROM `recurring`)",
+        )
+    }
+}
+
 @Database(
     entities = [
         Account::class, Movement::class, Goal::class, Debt::class, RecurringPayment::class,
         IncomeSource::class, CategoryAllocation::class, EnvelopeAdjustment::class, MonthClose::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -291,7 +310,7 @@ abstract class AppDatabase : RoomDatabase() {
                     "plata_diaria.db",
                 )
                     // Desde la v2 los datos se conservan al actualizar (ver migraciones arriba).
-                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
                     // Solo la v1 (primera beta) se borra, porque su estructura era muy distinta.
                     .fallbackToDestructiveMigrationFrom(true, 1)
                     .build()

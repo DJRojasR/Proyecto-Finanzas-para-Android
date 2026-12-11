@@ -60,6 +60,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
@@ -127,7 +128,8 @@ class Nav(
 @Composable
 fun PlataApp(vm: FinanzasViewModel = viewModel()) {
     val settings by vm.settings.collectAsState()
-    var showIntro by rememberSaveable { mutableStateOf(true) }
+    // La moneda animada solo la primera vez; después se entra directo (splash del sistema).
+    var showIntro by rememberSaveable { mutableStateOf(!settings.introSeen) }
     var revealApp by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
 
@@ -158,7 +160,10 @@ fun PlataApp(vm: FinanzasViewModel = viewModel()) {
         if (showIntro) {
             IntroAnimation(
                 onReveal = { revealApp = true },
-                onFinished = { showIntro = false },
+                onFinished = {
+                    showIntro = false
+                    vm.markIntroSeen()
+                },
             )
         }
     }
@@ -167,7 +172,7 @@ fun PlataApp(vm: FinanzasViewModel = viewModel()) {
 @Composable
 private fun MainShell(vm: FinanzasViewModel) {
     val accounts by vm.accounts.collectAsState()
-    CompositionLocalProvider(LocalAccounts provides accounts.ifEmpty { pe.platadiaria.data.AccountIds.defaults }) {
+    CompositionLocalProvider(LocalAccounts provides accounts.ifEmpty { pe.platadiaria.data.AccountIds.starter }) {
         MainShellContent(vm)
     }
 }
@@ -180,6 +185,7 @@ private fun MainShellContent(vm: FinanzasViewModel) {
     var sheet by remember { mutableStateOf<SheetKind?>(null) }
     var goalsTab by rememberSaveable { mutableIntStateOf(0) }
     var quizOpen by rememberSaveable { mutableStateOf(false) }
+    var simulating by remember { mutableStateOf(false) }
 
     // Aviso flotante
     var toastText by remember { mutableStateOf("") }
@@ -191,7 +197,10 @@ private fun MainShellContent(vm: FinanzasViewModel) {
             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
             toastVisible = true
             delay(2600)
+            // Si se puede deshacer, el aviso se queda un poco más para alcanzar a tocar "Deshacer".
+            if (vm.undoable.value.isNotEmpty()) delay(2600)
             toastVisible = false
+            vm.clearUndo()
         }
     }
 
@@ -249,7 +258,16 @@ private fun MainShellContent(vm: FinanzasViewModel) {
             exit = slideOutVertically { -it * 2 } + fadeOut(),
             modifier = Modifier.align(Alignment.TopCenter),
         ) {
-            Toast(toastText)
+            val undoable by vm.undoable.collectAsState()
+            Toast(
+                toastText,
+                onUndo = if (undoable.isNotEmpty()) {
+                    {
+                        toastVisible = false
+                        vm.undoLastSave { nav.toast("Listo, lo quité") }
+                    }
+                } else null,
+            )
         }
 
         // Cuestionario abierto desde Ajustes (pantalla completa, entra desde abajo)
@@ -274,7 +292,24 @@ private fun MainShellContent(vm: FinanzasViewModel) {
     }
 
     quickAdd?.let { req ->
-        QuickAddSheet(vm = vm, request = req, onDismiss = { quickAdd = null }, onSaved = nav.toast)
+        QuickAddSheet(
+            vm = vm,
+            request = req,
+            onDismiss = { quickAdd = null },
+            onSaved = nav.toast,
+            onSimulate = { quickAdd = null; simulating = true },
+        )
+    }
+    if (simulating) {
+        val dash by vm.dashboard.collectAsState()
+        pe.platadiaria.ui.screens.SimulatorSheet(
+            dash = dash,
+            onDismiss = { simulating = false },
+            onRegister = { cents ->
+                simulating = false
+                quickAdd = QuickAddRequest(MovementType.GASTO, presetCents = cents)
+            },
+        )
     }
     when (sheet) {
         SheetKind.BALANCES -> BalancesSheet(vm = vm, onDismiss = { sheet = null }, onManage = { sheet = SheetKind.ACCOUNTS })
@@ -286,11 +321,17 @@ private fun MainShellContent(vm: FinanzasViewModel) {
     // Cierre de mes sin resolver: el usuario decide a dónde va el sobrante/déficit (de uno en uno).
     val pendingCloses by vm.pendingCloses.collectAsState()
     val goalsForClose by vm.goals.collectAsState()
-    pendingCloses.firstOrNull()?.let { close ->
+    val closeSettings by vm.settings.collectAsState()
+    val snoozed = closeSettings.closeSnoozedUntil > java.time.LocalDate.now().toEpochDay()
+    pendingCloses.firstOrNull()?.takeIf { !snoozed }?.let { close ->
         PeriodCloseSheet(
             close = close,
             goals = goalsForClose,
-            onDismiss = { /* vuelve a aparecer al reabrir la app hasta que se resuelva */ },
+            // Cerrar la hoja = "Decidir después": vuelve mañana y queda en la campanita.
+            onDismiss = {
+                vm.snoozeClose()
+                nav.toast("Lo decides después: te lo recordamos en la campanita 🔔")
+            },
             onConfirm = { destino, guardar ->
                 vm.resolvePendingClose(close.yyyymm, destino, guardar)
                 nav.toast("Listo, quedó resuelto el cierre de mes")
@@ -301,7 +342,7 @@ private fun MainShellContent(vm: FinanzasViewModel) {
 
 /** Píldora oscura que aparece arriba: "Gasto guardado · te quedan S/ 12 hoy". */
 @Composable
-private fun Toast(text: String) {
+private fun Toast(text: String, onUndo: (() -> Unit)? = null) {
     Surface(
         color = Noche,
         shape = RoundedCornerShape(50),
@@ -318,7 +359,27 @@ private fun Toast(text: String) {
                 Icon(Icons.Rounded.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
             }
             Spacer(Modifier.width(10.dp))
-            Text(text, color = Color.White, style = MaterialTheme.typography.labelLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(
+                text,
+                color = Color.White,
+                style = MaterialTheme.typography.labelLarge,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            if (onUndo != null) {
+                Spacer(Modifier.width(12.dp))
+                Text(
+                    "Deshacer",
+                    color = Color(0xFFB9A8FF),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .clickable(onClick = onUndo)
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                )
+            }
         }
     }
 }

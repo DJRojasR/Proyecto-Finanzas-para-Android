@@ -28,6 +28,8 @@ import pe.platadiaria.data.SettingsState
 import pe.platadiaria.domain.Calculator
 import pe.platadiaria.domain.Categories
 import pe.platadiaria.domain.Envelopes
+import pe.platadiaria.domain.Forecast
+import pe.platadiaria.domain.Insights
 import pe.platadiaria.domain.Extras
 import pe.platadiaria.domain.Money
 import pe.platadiaria.domain.Recurring
@@ -113,17 +115,26 @@ object Notifier {
             if (settings.notifMorning) {
                 val totalAvailable = envLines.sumOf { it.availableCents }
                 val over = envLines.filter { it.over }
-                val mainText = if (totalAvailable < 0) {
-                    "Te pasaste ${Money.short(-totalAvailable)} en tus sobres de este mes."
-                } else {
-                    "Tienes ${Money.short(totalAvailable)} disponibles repartidos en tus categorías este mes."
+                val dailyText = if (settings.showDaily) "Hoy puedes gastar ${Money.short(dash.todayLimitCents)}." else ""
+                val envText = when {
+                    envLines.isEmpty() -> ""
+                    totalAvailable < 0 -> "\nTe pasaste ${Money.short(-totalAvailable)} en tus sobres de este mes."
+                    else -> "\nEn tus sobres te quedan ${Money.short(totalAvailable)} este mes."
                 }
                 val tightText = if (over.isEmpty()) "" else
                     "\nSobres ajustados: " + over.joinToString(", ") { it.category.lowercase() } + "."
+                // Pronóstico y alertas "inteligentes": solo si hay algo que avisar.
+                val projection = Forecast.project(dash, movements, today)
+                val forecastText = if (settings.showDaily && projection.enoughData && projection.projectedCents < 0) {
+                    "\n⚠️ A tu ritmo no llegas a tu próxima plata: te faltarían ${Money.short(-projection.projectedCents)}."
+                } else ""
+                val insightText = Insights.compute(movements, today).firstOrNull { !it.good }
+                    ?.let { "\n${it.emoji} ${it.text}" } ?: ""
                 post(
                     context, ID_MORNING,
                     "Buenos días${name?.let { ", $it" } ?: ""} ☀️",
-                    "$mainText$tightText",
+                    "$dailyText$envText$tightText$forecastText$insightText".trim()
+                        .ifBlank { "Registra tus gastos de hoy en Plata Diaria." },
                 )
             }
             if (settings.notifPayments) {

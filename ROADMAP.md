@@ -64,13 +64,39 @@ Idea nueva: dejar de decir "hoy puedes gastar S/ X" y en su lugar repartir el in
 - [x] Avatar que sube una escalera según el % ahorrado de cada Meta (`ui/GoalStairsAvatar.kt`)
 - [x] Racha con "congelamiento" (como Duolingo): cada 3 periodos seguidos en positivo se gana 1 congelamiento (tope 2); se gasta uno antes de resetear la racha a 0
 - [ ] Decidir si el cierre de periodo sigue el mes calendario o el ciclo de pago del usuario (semanal/quincenal) — sigue sin resolver, hoy el cierre siempre es por mes calendario
-- [ ] Arreglar el test `app/src/test/java/pe/platadiaria/domain/QuickParserTest.kt` (`cuestionario()`): quedó esperando los montos adivinados viejos y claves de pregunta que ya no existen; compila pero falla al correrlo
+- [x] Arreglar el test `cuestionario()` de `QuickParserTest.kt` (ahora espera presupuestos vacíos si el usuario no los escribe)
+- [x] Arreglar cierre de la app al abrir: `checkMonthClose()` se llamaba antes de crear los StateFlow (NullPointerException)
 - [ ] Revisar y confirmar reglas inventadas durante la implementación (el dueño no las había definido exactas):
   - Regla de congelamientos: "cada 3 meses positivos seguidos = +1, tope 2"
   - Qué pasa al elegir "dividir" sin una meta específica (hoy cae a la meta más reciente creada, o todo a Ahorro general si no hay ninguna)
   - La meta "Ahorro general" nace con `targetCents` igual al monto inicial (o sea, "al 100%") — revisar si se prefiere otro criterio
 - [ ] Enlace "Ver todos tus sobres" en Inicio abre Metas pero no necesariamente la pestaña "Sobres" exacta (falta un `openEnvelopes` en `Nav`, similar a `openPayments`)
 - [ ] El sheet de cierre de periodo pendiente no tiene "recuérdamelo después": si se cierra sin elegir, vuelve a aparecer la próxima vez que se abra la app
+
+## ✅ Listo en 0.10 (recomendaciones: "decidir cuánto puedes gastar")
+Vuelve "Hoy puedes gastar" a Inicio **junto con** los sobres del 2.0; se puede apagar en Ajustes (modo solo sobres).
+- [x] Inicio claro estilo "safe to spend": monto grande, mensaje según cómo vas (Genial / Vas bien / Cuidado / Te pasaste), gastado hoy, Tienes · Apartado · Próxima plata (`ui/screens/DailyCards.kt`)
+- [x] Simulador "¿Puedo comprarlo?" (`Forecast.simulate`): hoy antes/después y cuánto quedaría por día desde mañana
+- [x] Pronóstico hasta tu próxima plata según tu ritmo de los últimos 28 días; fecha en que te quedarías sin plata (`Forecast.project`)
+- [x] Avisos inteligentes (`Insights`): categoría por encima de lo normal, mes vs mes pasado, ahorro del mes
+- [x] El aviso de la mañana vuelve a decir "Hoy puedes gastar" + pronóstico en rojo + alerta
+- [x] Interruptor `showDaily` en Ajustes
+- [x] Campanita 🔔 al lado de Ajustes: panel de avisos (pagos, tarjetas, sobres en rojo, pronóstico, sueldo, grati/CTS, avisos inteligentes) con globito rojo y acceso a configurar notificaciones (`ui/screens/AlertsSheet.kt`)
+- [ ] Siguiente: seguridad (PIN/huella), copia de seguridad/exportar, retos y logros, calendario financiero, escanear boletas
+
+## ✅ Listo en 0.11
+- [x] Billeteras personalizables: color (16) e ícono (16) a elección, con vista previa; "Usar el original" para volver al del catálogo (`Account.colorArgb`, `Account.iconKey`, `MIGRATION_6_7`)
+- [x] Usuarios nuevos empiezan solo con Efectivo + Cuenta bancaria (`AccountIds.starter`); Yape/Plin quedan en el catálogo
+- [x] La migración 6→7 quita Yape/Plin solo si nunca se usaron (saldo 0, sin movimientos ni pagos fijos)
+- [x] "Crea la tuya" primero al agregar billetera (sirve para cualquier banco o app de cualquier país)
+
+## ✅ Listo en 0.12 (P0 seguros del análisis de producto)
+- [x] Exportar movimientos a CSV con BOM UTF-8 (`domain/CsvExport.kt`, Ajustes → Tus datos). Respaldo: copia de seguridad de Android (`allowBackup`)
+- [x] "Deshacer" en el aviso flotante tras guardar (`movementDao().deleteByIds`, `vm.undoable`)
+- [x] Cierre de mes con "Decidir después": se pospone 1 día y queda en la campanita (`closeSnoozedUntil`)
+- [x] Intro animada solo la primera vez (`introSeen`)
+- [x] Contraste AA: TextoSuave #62627A, Verde #15803D, Rojo #D02F3A
+- [ ] Pendiente de decidir con el equipo: sobres a modo avanzado, fusionar Presupuesto + Sobres, quitar fuentes de ingreso, Inicio de 4 bloques, racha de días, cuestionario de 4 preguntas
 
 ## ⭐ Versión 2: más para quien tiene sueldo fijo
 - [ ] Compras en cuotas con tarjeta

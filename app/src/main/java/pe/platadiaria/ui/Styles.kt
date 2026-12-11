@@ -117,11 +117,45 @@ object Styles {
         AccountKind.CREDIT -> Color(0xFF26265E)
     }
 
-    /** Ícono y color de una billetera (por su opción de catálogo o, si es propia, por su tipo). */
+    /**
+     * Ícono y color de una billetera. Manda lo que eligió el usuario (color/ícono propios);
+     * si no eligió nada, se usa el del catálogo o, si es propia, el de su tipo.
+     */
     fun account(a: Account?): Look {
         if (a == null) return Look(Icons.Rounded.AccountBalanceWallet, Color(0xFF8A8AA3))
-        return look(a.kind, a.presetKey)
+        val base = look(a.kind, a.presetKey)
+        return Look(
+            icon = a.iconKey?.let { key -> accountIcons.firstOrNull { it.first == key }?.second } ?: base.icon,
+            color = a.colorArgb?.let { Color(it.toInt()) } ?: base.color,
+        )
     }
+
+    /** Íconos que el usuario puede elegir para sus billeteras. */
+    val accountIcons: List<Pair<String, ImageVector>> = listOf(
+        "billetera" to Icons.Rounded.AccountBalanceWallet,
+        "banco" to Icons.Rounded.AccountBalance,
+        "celular" to Icons.Rounded.Smartphone,
+        "tarjeta" to Icons.Rounded.CreditCard,
+        "chanchito" to Icons.Rounded.Savings,
+        "billetes" to Icons.Rounded.Payments,
+        "moneda" to Icons.Rounded.Paid,
+        "tienda" to Icons.Rounded.Storefront,
+        "trabajo" to Icons.Rounded.Work,
+        "casa" to Icons.Rounded.Home,
+        "regalo" to Icons.Rounded.CardGiftcard,
+        "estrella" to Icons.Rounded.EmojiEvents,
+        "escudo" to Icons.Rounded.Shield,
+        "viaje" to Icons.Rounded.Flight,
+        "familia" to Icons.Rounded.FamilyRestroom,
+        "estudios" to Icons.Rounded.School,
+    )
+
+    /** Colores que el usuario puede elegir para sus billeteras. */
+    val accountColors: List<Long> = listOf(
+        0xFF7B5CFA, 0xFF4F46E5, 0xFF2F6BFF, 0xFF0EA5E9, 0xFF00A6A6, 0xFF1FA463,
+        0xFF65A30D, 0xFFE0A800, 0xFFF97316, 0xFFE11D48, 0xFFEC4899, 0xFFA21CAF,
+        0xFF742284, 0xFF8D6E63, 0xFF26265E, 0xFF475569,
+    )
 
     fun look(kind: AccountKind, presetKey: String): Look {
         val icon = if (presetKey == "plin") Icons.Rounded.PhoneAndroid else kindIcon(kind)
