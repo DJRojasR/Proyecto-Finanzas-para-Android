@@ -1,8 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Avisos diarios y de pagos (Android 13+ pide permiso al usuario) -->
+    <!-- Recordatorio diario para registrar gastos (Android 13+ pide permiso al usuario) -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Vibración al desbloquear un peldaño -->
+    <uses-permission android:name="android.permission.VIBRATE" />
 
     <application
         android:allowBackup="true"

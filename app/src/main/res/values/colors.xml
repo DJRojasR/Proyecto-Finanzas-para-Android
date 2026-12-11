@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="ic_launcher_background">#7B5CFA</color>
+    <color name="ic_launcher_background">#2FC4A0</color>
     <!-- Fondo del splash (azul noche, igual que la intro animada) -->
-    <color name="splash_background">#12123F</color>
+    <color name="splash_background">#1D1D1F</color>
 </resources>
