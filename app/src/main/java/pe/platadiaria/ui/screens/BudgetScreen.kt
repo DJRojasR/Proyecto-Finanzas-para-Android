@@ -54,7 +54,7 @@ fun BudgetScreen(data: CaudalData, today: LocalDate, onCover: (toId: String, fro
                     val left = e.assigned - spent
                     val over = left < 0
                     val frac = (if (e.assigned > 0) spent / e.assigned else if (spent > 0) 1.0 else 0.0).coerceIn(0.0, 1.0).toFloat()
-                    val barW by animateFloatAsState(frac, tween(400), label = "bar")
+                    val barW = animatedFraction(frac, 600, 120)
                     Column(Modifier.padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             IconDot(c(e.color), Lucide.forCategory(e.icon), 38.dp, 17.dp)

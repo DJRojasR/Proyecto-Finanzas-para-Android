@@ -5,6 +5,7 @@ import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -31,6 +32,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.layout.layout
 import kotlinx.coroutines.delay
+import pe.platadiaria.data.GoalStyle
+import pe.platadiaria.data.GoalStylePrefs
 import pe.platadiaria.domain.*
 import pe.platadiaria.ui.components.*
 import pe.platadiaria.ui.theme.*
@@ -64,7 +67,7 @@ private fun Cloud(modifier: Modifier) {
     }
 }
 
-/** Metas: escalera 3D por meta, aportes rápidos, confeti y vibración al desbloquear un peldaño. */
+/** Metas: escalera 3D o planta de dinero (a elección del usuario) por meta, aportes rápidos, confeti y vibración al desbloquear un peldaño. */
 @Composable
 fun GoalsScreen(data: CaudalData, selectedId: String?, onSelect: (String) -> Unit, onContribute: (String, Double) -> Unit, onNewGoal: () -> Unit) {
     val cur = data.settings.currency
@@ -78,12 +81,20 @@ fun GoalsScreen(data: CaudalData, selectedId: String?, onSelect: (String) -> Uni
     var burst by remember { mutableLongStateOf(0L) }
     var burstTxt by remember { mutableStateOf("") }
     val ctx = LocalContext.current
+    // Vista elegida para esta meta: escalera o planta de dinero (se recuerda por meta).
+    val stylePrefs = remember { GoalStylePrefs(ctx) }
+    var style by remember(g.id) { mutableStateOf(stylePrefs.get(g.id)) }
+    val plant = style == GoalStyle.PLANTA
 
     // Detecta peldaños nuevos de la meta visible (aporte o cierre) → confeti + vibración + aviso.
     var lastReached by remember(g.id) { mutableIntStateOf(reached) }
     LaunchedEffect(reached, g.id) {
         if (reached > lastReached) {
-            burst = System.currentTimeMillis(); burstTxt = if (reached >= Stairs.STEPS) "¡Cumbre alcanzada!" else "¡Peldaño $reached de 10 desbloqueado!"
+            burst = System.currentTimeMillis(); burstTxt = when {
+                reached >= Stairs.STEPS -> if (plant) "¡Tu planta floreció!" else "¡Cumbre alcanzada!"
+                plant -> "¡Brotó la hoja $reached de 10!"
+                else -> "¡Peldaño $reached de 10 desbloqueado!"
+            }
             vibrate(ctx, reached >= Stairs.STEPS)
             delay(2300); burst = 0L
         }
@@ -97,7 +108,7 @@ fun GoalsScreen(data: CaudalData, selectedId: String?, onSelect: (String) -> Uni
         ) {
             Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 4.dp), verticalAlignment = Alignment.Bottom) {
                 Column(Modifier.weight(1f)) {
-                    Text("Escalera hacia", style = CaudalType.Small)
+                    Text(if (plant) "Planta para" else "Escalera hacia", style = CaudalType.Small)
                     Text(g.name, style = ct(30, 700, tracking = -.025f), maxLines = 1)
                 }
                 Row(Modifier.clip(CaudalShapes.Chip).background(Color.White.copy(alpha = .55f)).border(1.dp, Color.White.copy(alpha = .9f), CaudalShapes.Chip).padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -118,11 +129,19 @@ fun GoalsScreen(data: CaudalData, selectedId: String?, onSelect: (String) -> Uni
                 }
             }
 
+            Segmented(
+                listOf(GoalStyle.ESCALERA to "Escalera", GoalStyle.PLANTA to "Planta de dinero"), style,
+                { style = it; stylePrefs.set(g.id, it) }, track = Color.White.copy(alpha = .4f),
+            )
+
             Box(Modifier.fillMaxWidth().offset(y = (-6).dp)) {
-                Stair3D(color, reached, partial, List(10) { Money.fmt0("", sv * (it + 1)).trim() }, Money.fmt0(cur, g.target), cur, jump, Modifier)
-                Text(if (reached >= 10) "¡Cumbre!" else "Peldaño $reached de 10", style = ct(13, 600), modifier = Modifier.align(Alignment.TopStart).padding(start = 0.dp, top = 14.dp).clip(CaudalShapes.Chip).background(Color.White.copy(alpha = .6f)).padding(horizontal = 12.dp, vertical = 7.dp))
+                Crossfade(style, animationSpec = tween(350), label = "goalStyle") { st ->
+                    if (st == GoalStyle.PLANTA) MoneyPlant(color, (Stairs.fraction(g) / Stairs.STEPS).toFloat(), jump)
+                    else Stair3D(color, reached, partial, List(10) { Money.fmt0("", sv * (it + 1)).trim() }, Money.fmt0(cur, g.target), cur, jump, Modifier)
+                }
+                Text(if (plant) (if (reached >= 10) "¡Floreció!" else "Hoja $reached de 10") else if (reached >= 10) "¡Cumbre!" else "Peldaño $reached de 10", style = ct(13, 600), modifier = Modifier.align(Alignment.TopStart).padding(start = 0.dp, top = 14.dp).clip(CaudalShapes.Chip).background(Color.White.copy(alpha = .6f)).padding(horizontal = 12.dp, vertical = 7.dp))
                 Text("${minOf(100, Math.round(g.amount / g.target * 100).toInt())}%", style = ct(34, 700, tracking = -.04f), modifier = Modifier.align(Alignment.TopEnd).padding(top = 10.dp))
-                Row(Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp).clip(RoundedCornerShape(14.dp)).background(Color.White.copy(alpha = .5f)).border(1.dp, Color.White.copy(alpha = .85f), RoundedCornerShape(14.dp)).padding(horizontal = 12.dp, vertical = 6.dp),
+                if (!plant) Row(Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp).clip(RoundedCornerShape(14.dp)).background(Color.White.copy(alpha = .5f)).border(1.dp, Color.White.copy(alpha = .85f), RoundedCornerShape(14.dp)).padding(horizontal = 12.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     LIcon("M8 7 3 12l5 5 M16 7l5 5-5 5 M3 12h18", CaudalColors.Ink.copy(alpha = .7f), 14.dp); Text("Arrastra para girar", style = ct(12, 400, Color(0xB31D1D1F)))
                 }
@@ -143,7 +162,7 @@ fun GoalsScreen(data: CaudalData, selectedId: String?, onSelect: (String) -> Uni
                     }
                 }
                 Spacer(Modifier.height(12.dp))
-                Text(if (reached >= 10) "Meta cumplida. ¡Elige tu próxima cima!" else "Próximo peldaño en ${Money.fmt0(cur, Math.round(sv * (reached + 1)).toDouble())} · faltan ${Money.fmt0(cur, Math.ceil(sv * (reached + 1) - g.amount))}", style = ct(13, 400, Color(0xA61D1D1F)))
+                Text(if (reached >= 10) (if (plant) "Meta cumplida. ¡Tu planta floreció!" else "Meta cumplida. ¡Elige tu próxima cima!") else "${if (plant) "Próxima hoja" else "Próximo peldaño"} en ${Money.fmt0(cur, Math.round(sv * (reached + 1)).toDouble())} · faltan ${Money.fmt0(cur, Math.ceil(sv * (reached + 1) - g.amount))}", style = ct(13, 400, Color(0xA61D1D1F)))
                 Spacer(Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(50, 100, 200, 500).forEach { v ->

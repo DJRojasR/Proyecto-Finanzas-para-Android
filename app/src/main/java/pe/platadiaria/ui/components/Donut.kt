@@ -43,6 +43,8 @@ fun Donut(slices: List<DonutSlice>, active: String?, onActive: (String) -> Unit,
     val gap = if (nz.size > 1) 30.0 else 0.0
     val widths = nz.map { sl -> androidx.compose.runtime.key(sl.id) { animateFloatAsState(if (sl.id == active) 36f else 26f, tween(300, easing = Overshoot), label = "sw").value } }
     val alphas = nz.map { sl -> androidx.compose.runtime.key(sl.id) { animateFloatAsState(if (active != null && sl.id != active) .3f else 1f, tween(200), label = "op").value } }
+    // Al entrar, la dona se dibuja en sentido horario desde las 12 (gráficos que se dibujan).
+    val reveal = animatedFraction(1f, 900)
     val curSlices by rememberUpdatedState(nz)
     val curOnActive by rememberUpdatedState(onActive)
 
@@ -74,13 +76,14 @@ fun Donut(slices: List<DonutSlice>, active: String?, onActive: (String) -> Unit,
         val r = 90f * k
         val topLeft = Offset(center.x - r, center.y - r)
         drawCircle(Color(0x0F1D1D1F), radius = r, style = Stroke(26f * k))
+        val limit = -90f + 360f * reveal
         var off = 0.0
         for ((i, s) in nz.withIndex()) {
             val len = s.value / total * C
             val sw = widths[i]
             val a0 = -90f + ((off + gap / 2) / C * 360).toFloat()
-            val sweep = (maxOf(len - gap, 0.5) / C * 360).toFloat()
-            drawArc(s.color.copy(alpha = alphas[i]), a0, sweep, false, topLeft, Size(r * 2, r * 2), style = Stroke(sw * k, cap = StrokeCap.Round))
+            val sweep = minOf((maxOf(len - gap, 0.5) / C * 360).toFloat(), limit - a0)
+            if (sweep > 0f) drawArc(s.color.copy(alpha = alphas[i]), a0, sweep, false, topLeft, Size(r * 2, r * 2), style = Stroke(sw * k, cap = StrokeCap.Round))
             off += len
         }
     }

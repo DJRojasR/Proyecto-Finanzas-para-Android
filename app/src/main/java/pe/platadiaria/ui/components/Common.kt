@@ -96,12 +96,20 @@ private val remember0 = MutableInteractionSource()
 fun ToastHost(message: String?, modifier: Modifier = Modifier) {
     var last by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf("") }
     if (message != null) last = message
+    var shown by androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    androidx.compose.runtime.LaunchedEffect(message) { if (message != null) shown++ }
     val y by animateDpAsState(if (message != null) 0.dp else (-90).dp, tween(400, easing = SheetEase), label = "toast")
     Box(modifier.fillMaxWidth().statusBarsPadding().padding(top = 6.dp).graphicsLayer { translationY = y.toPx() }, contentAlignment = Alignment.TopCenter) {
-        Text(last, style = ct(14, 500, Color.White), maxLines = 1, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 16.dp)
+        Row(
+            Modifier.padding(horizontal = 16.dp)
                 .softShadow(RoundedCornerShape(22.dp), 30.dp, 10.dp, Color(0x33000000))
-                .background(CaudalColors.Ink.copy(alpha = .82f), RoundedCornerShape(22.dp)).padding(horizontal = 18.dp, vertical = 11.dp))
+                .background(CaudalColors.Ink.copy(alpha = .82f), RoundedCornerShape(22.dp)).padding(start = 12.dp, end = 18.dp, top = 9.dp, bottom = 9.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp),
+        ) {
+            // Confirmación: check animado que se reinicia con cada aviso ("Gasto guardado", "Meta creada"...).
+            AnimatedCheck(trigger = shown, size = 22.dp)
+            Text(last, style = ct(14, 500, Color.White), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
     }
 }
 

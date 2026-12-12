@@ -29,7 +29,7 @@ fun HomeScreen(data: CaudalData, today: LocalDate, onBudget: () -> Unit) {
     var active by remember { mutableStateOf<String?>(null) }
 
     val total = Budget.total(data.settings.openingBalance, data.txs)
-    val (tInt, tDec) = Money.split(cur, total)
+    val (tInt, tDec) = Money.split(cur, animatedAmount(total))
     val last30 = Budget.lastDays(data.txs, today, 30)
     val inWin = Budget.lastDays(data.txs, today, win.days)
     val gastos = inWin.filter { it.type == TxType.GASTO }
@@ -50,7 +50,7 @@ fun HomeScreen(data: CaudalData, today: LocalDate, onBudget: () -> Unit) {
         subtitle = "${PeriodMath.wdFull[d.dayOfWeek]} ${d.dayOfMonth} de ${PeriodMath.monthName(d)}", title = "Inicio",
         trailing = { Avatar(data.settings.name) },
     ) {
-        GlassCard(padding = PaddingValues(20.dp), modifier = Modifier) {
+        GlassCard(padding = PaddingValues(20.dp), modifier = Modifier.enterUp(0)) {
             Text("Total de dinero", style = ct(13, 500, CaudalColors.InkSoft))
             Spacer(Modifier.height(14.dp))
             Row(verticalAlignment = Alignment.Bottom) {
@@ -59,24 +59,24 @@ fun HomeScreen(data: CaudalData, today: LocalDate, onBudget: () -> Unit) {
             }
             Spacer(Modifier.height(14.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                MiniStat("↓ Ingresos · 30 d", Money.fmt(cur, last30.filter { it.type == TxType.INGRESO }.sumOf { it.amount }), CaudalColors.PositiveText, Modifier.weight(1f))
-                MiniStat("↑ Gastos · 30 d", Money.fmt(cur, last30.filter { it.type == TxType.GASTO }.sumOf { it.amount }), CaudalColors.Ink, Modifier.weight(1f))
+                MiniStat("↓ Ingresos · 30 d", Money.fmt(cur, animatedAmount(last30.filter { it.type == TxType.INGRESO }.sumOf { it.amount })), CaudalColors.PositiveText, Modifier.weight(1f))
+                MiniStat("↑ Gastos · 30 d", Money.fmt(cur, animatedAmount(last30.filter { it.type == TxType.GASTO }.sumOf { it.amount })), CaudalColors.Ink, Modifier.weight(1f))
             }
         }
 
         // Acceso al presupuesto del periodo (Cubrir) y a Movimientos.
         val avail = data.settings.income - Budget.spentIn(data.txs, period)
-        GlassCard(Modifier.clickable(remember { MutableInteractionSource() }, null) { onBudget() }, CaudalShapes.CardS, PaddingValues(horizontal = 20.dp, vertical = 14.dp)) {
+        GlassCard(Modifier.enterUp(1).clickable(remember { MutableInteractionSource() }, null) { onBudget() }, CaudalShapes.CardS, PaddingValues(horizontal = 20.dp, vertical = 14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Presupuesto · ${period.title}", style = ct(13, 500, CaudalColors.InkSoft))
-                    Text("Disponible ${Money.fmt0(cur, avail)}", style = CaudalType.Section)
+                    Text("Disponible ${Money.fmt0(cur, animatedAmount(avail))}", style = CaudalType.Section)
                 }
                 LIcon(Lucide.chevronRight, CaudalColors.InkMute, 20.dp)
             }
         }
 
-        GlassCard(padding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 8.dp)) {
+        GlassCard(modifier = Modifier.enterUp(2), padding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 8.dp)) {
             Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), verticalAlignment = Alignment.Bottom) {
                 Text("Balance", style = CaudalType.Section, modifier = Modifier.weight(1f))
                 Text(Money.fmt(cur, data.goals.sumOf { it.amount }), style = CaudalType.Tiny)
@@ -92,13 +92,13 @@ fun HomeScreen(data: CaudalData, today: LocalDate, onBudget: () -> Unit) {
             }
         }
 
-        GlassCard(padding = PaddingValues(start = 18.dp, end = 18.dp, top = 18.dp, bottom = 16.dp)) {
+        GlassCard(modifier = Modifier.enterUp(3), padding = PaddingValues(start = 18.dp, end = 18.dp, top = 18.dp, bottom = 16.dp)) {
             Text("Distribución", style = CaudalType.Section)
             Spacer(Modifier.height(14.dp))
             Segmented(Win.entries.map { it to it.label }, win, { win = it; active = null })
             Spacer(Modifier.height(14.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
-                Text(Money.fmt(cur, spent), style = ct(26, 600, tracking = -.02f), modifier = Modifier.weight(1f))
+                Text(Money.fmt(cur, animatedAmount(spent)), style = ct(26, 600, tracking = -.02f), modifier = Modifier.weight(1f))
                 Text("de ${Money.fmt(cur, winIncome)}", style = CaudalType.Tiny)
             }
             Spacer(Modifier.height(14.dp))
@@ -110,7 +110,7 @@ fun HomeScreen(data: CaudalData, today: LocalDate, onBudget: () -> Unit) {
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
                 ) {
                     Text(act?.let { names[it.id] } ?: "Todo", style = CaudalType.Tiny)
-                    Text(Money.fmt(cur, act?.value ?: spent), style = ct(22, 600, tracking = -.02f))
+                    Text(Money.fmt(cur, animatedAmount(act?.value ?: spent, 350)), style = ct(22, 600, tracking = -.02f))
                     Text(
                         if (act != null) "${if (spent > 0) Math.round(act.value / spent * 100) else 0}% del gasto" else "${slices.count { it.value > 0 }} categorías",
                         style = CaudalType.Tiny,
@@ -140,8 +140,10 @@ private fun MiniStat(label: String, value: String, valueColor: Color, modifier: 
 
 @Composable
 fun ProgressBar(fraction: Float, color: Color, height: Int = 8) {
+    // Crece desde 0 al entrar y se desliza cuando cambia (anillo/barra de progreso del documento).
+    val f = animatedFraction(fraction, 800, 150)
     Box(Modifier.fillMaxWidth().height(height.dp).clip(RoundedCornerShape(height.dp / 2)).background(CaudalColors.Track)) {
-        Box(Modifier.fillMaxWidth(fraction).fillMaxHeight().clip(RoundedCornerShape(height.dp / 2)).background(color))
+        Box(Modifier.fillMaxWidth(f).fillMaxHeight().clip(RoundedCornerShape(height.dp / 2)).background(color))
     }
 }
 

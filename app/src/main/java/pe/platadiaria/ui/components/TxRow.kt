@@ -29,7 +29,8 @@ fun TxRow(t: Tx, envs: List<Envelope>, cur: String, subtitle: String?, highlight
             .padding(horizontal = if (inset) 8.dp else 0.dp, vertical = vPad),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        IconDot(v.color, v.icon, dot, iconSize)
+        // El icono del movimiento recién guardado rebota una vez.
+        androidx.compose.foundation.layout.Box(Modifier.popWhen(highlighted)) { IconDot(v.color, v.icon, dot, iconSize) }
         Column(Modifier.weight(1f)) {
             Text(t.note.ifBlank { v.label }, style = ct(15, 500), maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(subtitle ?: v.label, style = CaudalType.Tiny)

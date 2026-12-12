@@ -10,8 +10,11 @@
 - [x] Calendario y Perfil editable (nombre, frecuencia, ingreso, moneda, categorías)
 - [x] Persistencia local con capa de datos separada (`CaudalRepository`)
 - [x] Recordatorio diario con WorkManager (pendiente de validar en dispositivo)
+- [x] Microanimaciones (rama Rojas): saldo con contador animado, tarjetas que entran en cascada, dona y barras que se dibujan desde 0, check animado al guardar, rebote del icono recién registrado, racha de constancia con hitos 3/7/30 en Calendario; respetan "reducir movimiento" (`ui/components/Motion.kt`)
+- [x] Planta de dinero como alternativa a la escalera en Metas: semilla → 10 hojas con monedas → flor; el usuario elige la vista por meta (`MoneyPlant.kt`, `GoalStylePrefs.kt`)
 
 ## 🔜 Siguiente
+- [ ] Mascota financiera (Rive o Lottie) en momentos clave
 - [ ] Validar recordatorios y permiso de notificaciones en dispositivo real
 - [ ] Migraciones de Room reales (hoy: destructiva)
 - [ ] Backend / sincronización: nueva implementación de `CaudalRepository`

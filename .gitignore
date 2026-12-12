@@ -1,11 +1,33 @@
-*.iml
-.gradle
-/local.properties
-/.idea
-.DS_Store
-/build
-/captures
-.externalNativeBuild
-.cxx
+# Gradle y compilación
+.gradle/
+build/
+.kotlin/
+
+# Configuración local (rutas del SDK)
 local.properties
-app/build
+
+# Android Studio / IntelliJ
+.idea/
+*.iml
+captures/
+
+# Código nativo
+.externalNativeBuild/
+.cxx/
+
+# APKs y bundles generados
+*.apk
+*.aab
+
+# Claves de firma (nunca subirlas)
+*.jks
+*.keystore
+keystore.properties
+
+# Sistema operativo y logs
+.DS_Store
+Thumbs.db
+*.log
+
+# Handoff de diseño
+Caudal_ Gestor financiero móvil/
