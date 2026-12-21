@@ -64,7 +64,7 @@ fun MovementsScreen(data: CaudalData, today: LocalDate) {
                     Text((if (dayNet >= 0) "+ " else "− ") + Money.fmt(cur, kotlin.math.abs(dayNet)), style = ct(13, 400, CaudalColors.InkSoft))
                 }
                 GlassCard(shape = RoundedCornerShape(26.dp), padding = PaddingValues(horizontal = 16.dp, vertical = 4.dp)) {
-                    items.forEach { TxRow(it, data.envelopes, cur, null, dot = 38.dp, iconSize = 17.dp, inset = false) }
+                    items.forEach { TxRow(it, data.cats, cur, null, dot = 38.dp, iconSize = 17.dp, inset = false) }
                 }
             }
         }

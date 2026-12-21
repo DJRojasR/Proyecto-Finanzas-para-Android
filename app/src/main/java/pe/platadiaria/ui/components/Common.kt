@@ -29,6 +29,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import pe.platadiaria.domain.Budget
 import pe.platadiaria.domain.Tx
 import pe.platadiaria.domain.TxType
 import pe.platadiaria.domain.Envelope
@@ -151,8 +152,15 @@ val IncomeCategories = listOf(
 
 fun txVisual(t: Tx, envs: List<Envelope>): TxVisual =
     if (t.type == TxType.INGRESO) {
-        val ic = IncomeCategories.firstOrNull { it.first == t.cat } ?: IncomeCategories.last()
-        TxVisual(ic.second, c(ic.third), Lucide.forCategory(ic.first))
+        val ic = IncomeCategories.firstOrNull { it.first == t.cat }
+        val custom = if (ic == null) envs.firstOrNull { it.id == t.cat } else null
+        when {
+            ic != null -> TxVisual(ic.second, c(ic.third), Lucide.forCategory(ic.first))
+            custom != null -> TxVisual(custom.name, c(custom.color), Lucide.forCategory(custom.icon))
+            else -> IncomeCategories.last().let { TxVisual(it.second, c(it.third), Lucide.forCategory(it.first)) }
+        }
+    } else if (t.fromTotal || t.cat == Budget.TOTAL_CAT) {
+        TxVisual("Del total", CaudalColors.Ink, Lucide.lock)
     } else {
         val e = envs.firstOrNull { it.id == t.cat }
         if (e != null) TxVisual(e.name, c(e.color), Lucide.forCategory(e.icon)) else TxVisual("Otros", CaudalColors.Grey, Lucide.otros)

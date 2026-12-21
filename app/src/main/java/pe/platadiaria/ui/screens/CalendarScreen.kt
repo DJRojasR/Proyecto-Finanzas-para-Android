@@ -21,7 +21,7 @@ import java.time.temporal.TemporalAdjusters
 @Composable
 fun CalendarScreen(data: CaudalData, today: LocalDate) {
     val cur = data.settings.currency
-    val period = PeriodMath.of(data.settings.freq, today)
+    val period = PeriodMath.of(data.settings, today)
     var sel by remember { mutableStateOf(today) }
     val first = today.withDayOfMonth(1)
     val len = today.lengthOfMonth()
@@ -79,7 +79,7 @@ fun CalendarScreen(data: CaudalData, today: LocalDate) {
             if (items.isNotEmpty()) Text((if (net >= 0) "+ " else "− ") + Money.fmt(cur, kotlin.math.abs(net)), style = ct(13, 600))
         }
         Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(26.dp)).padding(horizontal = 16.dp, vertical = 4.dp)) {
-            items.forEach { TxRow(it, data.envelopes, cur, subtitle = null, dot = 38.dp, iconSize = 17.dp, inset = false, vPad = 11.dp) }
+            items.forEach { TxRow(it, data.cats, cur, subtitle = null, dot = 38.dp, iconSize = 17.dp, inset = false, vPad = 11.dp) }
             if (items.isEmpty()) Text(
                 when { sel == closeDay -> "Cierre del periodo: repartirás tu sobrante entre tus metas."; sel.isAfter(today) -> "Día futuro. Aquí verás lo que registres."; else -> "Sin movimientos este día." },
                 style = ct(14, 400, CaudalColors.InkSoft, lh = androidx.compose.ui.unit.TextUnit.Unspecified), modifier = Modifier.padding(vertical = 16.dp),

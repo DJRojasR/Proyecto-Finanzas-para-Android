@@ -34,6 +34,7 @@ object Lucide {
     val list = "M3 12h.01 M3 18h.01 M3 6h.01 M8 12h13 M8 18h13 M8 6h13"
     val lock = "M5 11h14a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2z M7 11V7a5 5 0 0 1 10 0v4"
     val arrowDown = "M12 5v14 m19 12-7 7-7-7"
+    val trash = "M3 6h18 M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6 M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2 M10 11v6 M14 11v6"
     val arrowUp = "M12 19V5 m5 12-7-7-7 7"
 
     // Categorías de gasto
@@ -59,7 +60,7 @@ object Lucide {
         "comida" -> comida; "movilidad" -> movilidad; "estudio" -> estudio; "servicios" -> servicios; "personal" -> personal
         "salario" -> salario; "freelance" -> freelance; "ventas" -> ventas; "regalo" -> regalo; "inversion" -> inversion
         "telefono" -> telefono; "gym" -> gym; "box" -> box; "vivienda" -> vivienda; "impuestos" -> impuestos
-        "ocio" -> personal; "herramientas" -> freelance; else -> otros
+        "ocio" -> personal; "herramientas" -> freelance; "salud" -> personal; "regalos" -> regalo; else -> otros
     }
 }
 

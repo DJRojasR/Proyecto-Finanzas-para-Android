@@ -44,10 +44,10 @@ private fun Route.tab(): Tab? = when (this) {
 fun CaudalApp(vm: CaudalViewModel = viewModel()) {
     val route = vm.route ?: return
     val data by vm.data.collectAsState()
-    val onboarding = route == Route.Income || route == Route.Distribute || route == Route.Close
+    val onboarding = route == Route.Income || route == Route.Distribute || route == Route.Close || route == Route.EditSplit
 
     BackHandler(enabled = route != Route.Home && route != Route.Income) {
-        vm.go(when (route) { Route.Distribute -> if (vm.editingCategories) Route.Profile else Route.Income; Route.Close -> Route.Budget; else -> Route.Home })
+        vm.go(when (route) { Route.Distribute -> Route.Income; Route.EditSplit -> vm.editReturn; Route.Close -> Route.Budget; else -> Route.Home })
     }
 
     val sheetOpen = remember { mutableStateOf(false) }
@@ -56,7 +56,7 @@ fun CaudalApp(vm: CaudalViewModel = viewModel()) {
     Box(Modifier.fillMaxSize()) {
         AnimatedContent(route, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "route") { r ->
             if (r == Route.Goals) SkyBackground { RouteBody(r, vm, data) } else
-            ScreenBackground(when (r) { Route.Calendar -> Blobs.Calendar; Route.Close -> Blobs.Close; Route.Profile -> Blobs.Profile; Route.Add -> Blobs.Add; Route.Movements -> Blobs.Movements; Route.Income -> Blobs.Income; Route.Distribute -> Blobs.Distribute; Route.Budget -> Blobs.Budget; else -> Blobs.Home }) { RouteBody(r, vm, data) }
+            ScreenBackground(when (r) { Route.Calendar -> Blobs.Calendar; Route.Close -> Blobs.Close; Route.Profile -> Blobs.Profile; Route.Add -> Blobs.Add; Route.Movements -> Blobs.Movements; Route.Income -> Blobs.Income; Route.Distribute, Route.EditSplit -> Blobs.Distribute; Route.Budget -> Blobs.Budget; else -> Blobs.Home }) { RouteBody(r, vm, data) }
         }
         ToastHost(vm.toast, Modifier.align(Alignment.TopCenter))
         if (!onboarding && (navAlpha > 0f || !sheetOpen.value)) {
@@ -73,21 +73,19 @@ fun CaudalApp(vm: CaudalViewModel = viewModel()) {
 private fun RouteBody(r: Route, vm: CaudalViewModel, data: pe.platadiaria.domain.CaudalData) {
     var newGoal by remember { mutableStateOf(false) }
     when (r) {
-        Route.Home -> HomeScreen(data, vm.today) { vm.go(Route.Budget) }
-        Route.Add -> AddScreen(data, vm.today, vm.highlightTx, vm::addTx) { vm.go(Route.Movements) }
+        Route.Home -> HomeScreen(data, vm)
+        Route.Add -> AddScreen(data, vm)
         Route.Movements -> MovementsScreen(data, vm.today)
         Route.Income -> IncomeScreen(vm, data.settings.currency)
-        Route.Distribute -> DistributeScreen(vm, data.goals, data.settings.currency)
-        Route.Budget -> BudgetScreen(data, vm.today, vm::cover) { vm.go(Route.Close) }
+        Route.Distribute -> DistributeScreen(vm, data.settings.currency)
+        Route.EditSplit -> EditSplitScreen(vm, data.settings.currency)
+        Route.Budget -> BudgetScreen(data, vm.today, vm::cover, vm::coverFromTotal, { vm.startEditSplit(Route.Budget) }) { vm.go(Route.Close) }
         Route.Calendar -> CalendarScreen(data, vm.today)
-        Route.Close -> CloseScreen(data, vm.today, vm.closeSplit, { vm.closeSplit = it }, { vm.go(Route.Budget) }, vm::closePeriod) {
-            val ok = data.closes.any { it.key == PeriodMath.of(data.settings.freq, vm.today).key && it.result == PeriodResult.OK }
-            vm.go(if (ok) Route.Goals else Route.Home)
-        }
+        Route.Close -> CloseScreen(data, vm.today, { vm.go(Route.Budget) }, vm::closePeriod, { vm.startNewPeriod() }, { vm.go(Route.Home) })
         Route.Goals -> {
             GoalsScreen(data, vm.goalSel, vm::selectGoal, vm::contribute) { newGoal = true }
             NewGoalSheet(newGoal, data.settings.currency, data.goals.size, { newGoal = false }) { name, target, color -> vm.createGoal(name, target, color) { id -> vm.selectGoal(id); newGoal = false } }
         }
-        Route.Profile -> ProfileScreen(data, vm::setReminders, vm::setShared, vm::startEditCategories, vm::updateSettings)
+        Route.Profile -> ProfileScreen(data, vm::setReminders, vm::setShared, vm::startEditCategories, vm::updateSettings, vm::setQaNotif, vm::setQaHour, vm::setQaMode, vm::toggleQaPick)
     }
 }

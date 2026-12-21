@@ -10,4 +10,12 @@
         <item name="windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>
         <item name="postSplashScreenTheme">@style/Theme.PlataDiaria</item>
     </style>
+
+    <!-- Panel de gasto rápido sobre otras pantallas (widget, "Otra…" y tile). -->
+    <style name="Theme.PlataDiaria.Quick" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:backgroundDimEnabled">false</item>
+    </style>
 </resources>

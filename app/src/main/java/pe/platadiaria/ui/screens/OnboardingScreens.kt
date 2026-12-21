@@ -13,12 +13,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
@@ -56,10 +59,29 @@ private fun OnboardingFrame(bottomLabel: String, enabled: Boolean, onNext: () ->
     }
 }
 
+private fun fmtNum(v: Double) = if (v % 1.0 == 0.0) v.toLong().toString() else v.toString()
+
+/** Campo de monto libre con subrayado (ingreso y ahorro previo). */
+@Composable
+private fun AmountField(text: String, currency: String, big: Boolean, onChange: (String) -> Unit) {
+    Row(Modifier.fillMaxWidth().drawUnderline(), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(currency, style = ct(if (big) 24 else 20, 600, CaudalColors.Ink.copy(alpha = .45f)), modifier = Modifier.padding(bottom = 6.dp))
+        BasicTextField(
+            text, { v ->
+                val clean = v.filter { it.isDigit() || it == '.' }.let { s -> if (s.count { it == '.' } > 1) text else s }.take(9)
+                onChange(clean)
+            },
+            singleLine = true, textStyle = ct(if (big) 44 else 32, 600, tracking = -.035f), cursorBrush = SolidColor(CaudalColors.Ink),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f),
+        )
+    }
+}
+
 // ---------------- p01 · Tu ingreso ----------------
 @Composable
 fun IncomeScreen(vm: CaudalViewModel, currency: String) {
-    var text by remember { mutableStateOf(vm.draftIncome.let { if (it % 1.0 == 0.0) it.toLong().toString() else it.toString() }) }
+    var text by remember { mutableStateOf(fmtNum(vm.draftIncome)) }
+    var savText by remember { mutableStateOf(if (vm.draftSavings > 0) fmtNum(vm.draftSavings) else "") }
     OnboardingFrame("Continuar", true, { vm.go(Route.Distribute) }) {
         Progress(1)
         Column(Modifier.padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -84,30 +106,33 @@ fun IncomeScreen(vm: CaudalViewModel, currency: String) {
             }
         }
         GlassCard(shape = CaudalShapes.CardS, padding = PaddingValues(18.dp)) {
-            Text("¿Cuánto recibes cada vez?", style = ct(15, 600))
+            Text("¿Cuánto tienes para repartir ahora?", style = ct(15, 600))
+            Text("Lo que recibes o lo que tienes hoy. Cada persona es distinta.", style = ct(13, 400, CaudalColors.InkSoft, lh = 19.sp), modifier = Modifier.padding(top = 2.dp))
             Spacer(Modifier.height(12.dp))
-            Row(Modifier.fillMaxWidth().drawUnderline(), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(currency, style = ct(24, 600, CaudalColors.Ink.copy(alpha = .45f)), modifier = Modifier.padding(bottom = 6.dp))
-                BasicTextField(
-                    text, { v ->
-                        val clean = v.filter { it.isDigit() || it == '.' }.let { s -> if (s.count { it == '.' } > 1) text else s }.take(9)
-                        text = clean; vm.setIncome(clean.toDoubleOrNull() ?: 0.0)
-                    },
-                    singleLine = true, textStyle = ct(44, 600, tracking = -.035f), cursorBrush = SolidColor(CaudalColors.Ink),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f),
-                )
-            }
+            AmountField(text, currency, big = true) { text = it; vm.setIncome(it.toDoubleOrNull() ?: 0.0) }
+        }
+        GlassCard(shape = CaudalShapes.CardS, padding = PaddingValues(18.dp)) {
+            Text("¿Ya tienes algo ahorrado?", style = ct(15, 600))
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf(500, 700, 1000, 1500).forEach { v ->
-                    val on = vm.draftIncome == v.toDouble()
+                listOf(false to "No", true to "Sí").forEach { (v, label) ->
+                    val on = vm.draftHasSav == v
                     Box(
-                        Modifier.weight(1f).clip(CaudalShapes.Chip).background(if (on) CaudalColors.Ink else Color.White.copy(alpha = .5f)).border(1.dp, Color.White.copy(alpha = .85f), CaudalShapes.Chip)
-                            .pressable(.96f) { text = v.toString(); vm.setIncome(v.toDouble()) }.padding(vertical = 9.dp),
-                        contentAlignment = Alignment.Center,
-                    ) { Text(Money.fmt0(currency, v.toDouble()), style = ct(13, 600, if (on) Color.White else CaudalColors.Ink)) }
+                        Modifier.clip(RoundedCornerShape(18.dp)).background(if (on) CaudalColors.Ink else Color.White.copy(alpha = .5f)).border(1.dp, Color.White.copy(alpha = .85f), RoundedCornerShape(18.dp))
+                            .pressable(.96f) { vm.setHasSav(v) }.padding(horizontal = 20.dp, vertical = 9.dp),
+                    ) { Text(label, style = ct(14, 500, if (on) Color.White else CaudalColors.Ink)) }
                 }
             }
+            if (vm.draftHasSav) {
+                Spacer(Modifier.height(14.dp))
+                AmountField(savText, currency, big = false) { savText = it; vm.setSavings(it.toDoubleOrNull() ?: 0.0) }
+            }
+            Spacer(Modifier.height(12.dp))
+            Text(
+                if (vm.draftHasSav) "Este dinero no se reparte en categorías: va directo a tu total en Inicio."
+                else "No pasa nada: empiezas con lo que te sobre al repartir.",
+                style = ct(13, 400, CaudalColors.InkSoft, lh = 19.sp),
+            )
         }
         GlassCard(shape = CaudalShapes.CardS, padding = PaddingValues(18.dp)) {
             Text("¿Qué te describe mejor?", style = ct(15, 600))
@@ -133,101 +158,202 @@ private fun Modifier.drawUnderline(): Modifier = drawWithContent {
 }.padding(bottom = 6.dp)
 
 // ---------------- p02 · Reparte tu dinero ----------------
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun DistributeScreen(vm: CaudalViewModel, goals: List<Goal>, currency: String) {
+fun DistributeScreen(vm: CaudalViewModel, currency: String) {
     val period = PeriodMath.of(vm.draftFreq, vm.today)
-    val envs = vm.draftEnvs
-    val assigned = Budget.assigned(envs)
-    val un = vm.draftUnassigned
-    var newGoal by remember { mutableStateOf(false) }
-    val destGoals = goals.filter { it.id in vm.draftDests }
-
     Box(Modifier.fillMaxSize()) {
-        OnboardingFrame("Empezar ${period.short}", un >= 0, { vm.finishOnboarding() }) {
+        OnboardingFrame("Empezar ${period.short}", vm.draftUnassigned >= 0, { vm.finishOnboarding() }) {
             Progress(2)
             Column(Modifier.padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("Paso 2 de 2 · ingreso ${period.adj}", style = CaudalType.Small)
                 Text("Reparte tus ${Money.fmt0(currency, vm.draftIncome)}", style = ct(30, 700, tracking = -.025f, lh = 33.sp))
             }
-            GlassCard(shape = CaudalShapes.CardS, padding = PaddingValues(horizontal = 18.dp, vertical = 16.dp)) {
-                AllocationBar(envs, maxOf(0.0, un))
-                Spacer(Modifier.height(12.dp))
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
-                    Column(Modifier.weight(1f)) {
-                        Text(if (un >= 0) "Sin asignar" else "Te pasaste por", style = CaudalType.Tiny)
-                        Text(Money.fmt0(currency, kotlin.math.abs(un)), style = ct(28, 600, if (un >= 0) CaudalColors.Ink else CaudalColors.Alert, tracking = -.03f))
-                    }
-                    Text("Asignado ${Money.fmt0(currency, assigned)}", style = CaudalType.Tiny)
-                }
-                Spacer(Modifier.height(12.dp))
-                Text(
-                    when {
-                        un < 0 -> "Baja alguna categoría para poder continuar."
-                        destGoals.isNotEmpty() -> "Al cerrar ${period.the} se reparte entre ${joinNames(destGoals.map { it.name })}. Podrás ajustar cuánto va a cada una."
-                        else -> "Elige al menos un destino para tu sobrante."
-                    }, style = ct(13, 400, CaudalColors.Ink.copy(alpha = .65f), lh = 18.sp),
-                )
+            SplitCards(vm, currency)
+        }
+        SplitOverlays(vm)
+    }
+}
+
+// ---------------- p11 · Editar reparto ----------------
+@Composable
+fun EditSplitScreen(vm: CaudalViewModel, currency: String) {
+    Box(Modifier.fillMaxSize()) {
+        OnboardingFrame("Guardar cambios", vm.draftUnassigned >= 0, { vm.saveEditSplit() }) {
+            Column(Modifier.padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Editar reparto", style = ct(30, 700, tracking = -.025f, lh = 33.sp))
+                Text("Agrega, quita o cambia montos cuando quieras.", style = CaudalType.Small)
             }
-            GlassCard(shape = CaudalShapes.CardS, padding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)) {
-                envs.forEach { e ->
+            SplitCards(vm, currency)
+        }
+        SplitOverlays(vm)
+    }
+}
+
+/** Contenido compartido por "Reparte tu dinero" y "Editar reparto": barra, selector S/ | %, filas y "Nueva categoría". */
+@Composable
+private fun SplitCards(vm: CaudalViewModel, currency: String) {
+    val envs = vm.draftEnvs
+    val assigned = Budget.assigned(envs)
+    val un = vm.draftUnassigned
+    val pct = vm.draftPct
+    GlassCard(shape = CaudalShapes.CardS, padding = PaddingValues(horizontal = 18.dp, vertical = 16.dp)) {
+        AllocationBar(envs, maxOf(0.0, un))
+        Spacer(Modifier.height(12.dp))
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
+            Column(Modifier.weight(1f)) {
+                Text(if (un >= 0) "Sin asignar" else "Te pasaste por", style = CaudalType.Tiny)
+                Text(Money.fmt0(currency, kotlin.math.abs(un)), style = ct(28, 600, if (un >= 0) CaudalColors.Ink else CaudalColors.Alert, tracking = -.03f))
+            }
+            Text("Asignado ${Money.fmt0(currency, assigned)}", style = CaudalType.Tiny)
+        }
+        Spacer(Modifier.height(12.dp))
+        Text(
+            if (un < 0) "Baja alguna categoría para poder continuar." else "Lo que no asignes va a tu total de Inicio. Desde Balance decides cuánto pasar a tus metas.",
+            style = ct(13, 400, CaudalColors.Ink.copy(alpha = .65f), lh = 18.sp),
+        )
+    }
+    Segmented(listOf(false to "S/", true to "%"), pct, { vm.setPct(it) })
+    GlassCard(shape = CaudalShapes.CardS, padding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)) {
+        envs.forEach { e ->
+            key(e.id) {
+                val share = if (vm.draftIncome > 0) Math.round(e.assigned / vm.draftIncome * 100) else 0
+                val fixedInSoles = pct && e.fixed
+                if (e.archived) {
+                    // Eliminada con gastos: sigue contando este periodo y se quita al empezar el nuevo.
                     Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Box(Modifier.alpha(.5f)) { IconDot(c(e.color), Lucide.forCategory(e.icon), 38.dp, 17.dp) }
+                        Column(Modifier.weight(1f)) {
+                            Text("${e.name} · ${Money.fmt0(currency, e.assigned)}", style = ct(15, 500, CaudalColors.Ink.copy(alpha = .55f)), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                            Text("Tiene gastos este periodo: se quitará al empezar el nuevo periodo", style = ct(12, 400, CaudalColors.Ink.copy(alpha = .5f), lh = 16.sp))
+                        }
+                        TagChip("Restaurar", false) { vm.restoreArchived(e.id) }
+                    }
+                } else {
+                Column(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         IconDot(c(e.color), Lucide.forCategory(e.icon), 38.dp, 17.dp)
                         Column(Modifier.weight(1f)) {
-                            Text(e.name, style = ct(15, 500))
-                            Text("${if (vm.draftIncome > 0) Math.round(e.assigned / vm.draftIncome * 100) else 0}% del ingreso", style = ct(12, 400, CaudalColors.Ink.copy(alpha = .5f)))
+                            Text(e.name, style = ct(15, 500), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                            Text(if (fixedInSoles) "fijo en soles" else "$share% del ingreso", style = ct(12, 400, CaudalColors.Ink.copy(alpha = .5f)))
                         }
                         Row(
                             Modifier.clip(RoundedCornerShape(18.dp)).background(Color.White.copy(alpha = .55f)).border(1.dp, Color.White.copy(alpha = .85f), RoundedCornerShape(18.dp)).padding(3.dp),
                             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            StepBtn(Lucide.minus) { vm.stepEnvelope(e.id, -10.0) }
-                            Text(Money.fmt0(currency, e.assigned), style = ct(14, 600), modifier = Modifier.widthIn(min = 62.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                            StepBtn(Lucide.plus) { vm.stepEnvelope(e.id, 10.0) }
+                            StepBtn(Lucide.minus) { vm.stepEnvelope(e.id, -1) }
+                            Column(Modifier.widthIn(min = 62.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                if (pct && !e.fixed) {
+                                    Text("$share%", style = ct(14, 600))
+                                    Text(Money.fmt0(currency, e.assigned), style = ct(10, 400, CaudalColors.Ink.copy(alpha = .5f)))
+                                } else Text(Money.fmt0(currency, e.assigned), style = ct(14, 600))
+                            }
+                            StepBtn(Lucide.plus) { vm.stepEnvelope(e.id, 1) }
                         }
                     }
-                }
-                Row(
-                    Modifier.fillMaxWidth().drawTopHairline().clickable(remember { MutableInteractionSource() }, null) { vm.addDraftEnvelope() }.padding(top = 13.dp, bottom = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Canvas(Modifier.size(38.dp)) {
-                        drawCircle(Color(0x4D1D1D1F), style = Stroke(1.5.dp.toPx(), pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx()))))
-                        val m = size.width / 2; val a = 7.dp.toPx()
-                        drawLine(CaudalColors.Ink, Offset(m - a, m), Offset(m + a, m), 1.8.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
-                        drawLine(CaudalColors.Ink, Offset(m, m - a), Offset(m, m + a), 1.8.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
-                    }
-                    Text("Nueva categoría", style = ct(15, 500))
-                }
-            }
-            Column(Modifier.padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("El sobrante se reparte entre (elige una o más)", style = CaudalType.Small)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    goals.forEach { g ->
-                        val on = g.id in vm.draftDests
-                        Row(
-                            Modifier.then(if (on) Modifier.softShadow(RoundedCornerShape(18.dp), 14.dp, 4.dp, Color(0x1F1E2850)) else Modifier)
-                                .clip(RoundedCornerShape(18.dp)).background(Color.White.copy(alpha = if (on) .9f else .35f)).border(1.dp, Color.White.copy(alpha = .85f), RoundedCornerShape(18.dp))
-                                .clickable(remember { MutableInteractionSource() }, null) { vm.toggleDest(g.id) }.padding(start = 10.dp, end = 13.dp, top = 8.dp, bottom = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp),
-                        ) {
-                            Box(Modifier.size(16.dp).background(c(g.color), CircleShape), contentAlignment = Alignment.Center) { if (on) LIcon(Lucide.check, Color.White, 10.dp, 3.4f) }
-                            Text(g.name, style = ct(13, if (on) 600 else 400))
+                    Row(Modifier.padding(start = 50.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        TagChip("Fijo", e.fixed) { vm.toggleFixed(e.id) }
+                        if (e.fixed) {
+                            TagChip("día ${e.payDay}", true) { vm.cyclePayDay(e.id) }
+                            Text("· estimado", style = ct(12, 400, CaudalColors.Ink.copy(alpha = .5f)))
                         }
+                        Spacer(Modifier.weight(1f))
+                        val canDelete = envs.count { !it.archived } > 1
+                        Box(
+                            Modifier.size(32.dp).alpha(if (canDelete) 1f else .3f).clip(CircleShape).then(if (canDelete) Modifier.pressable(.9f) { vm.removeDraftCategory(e.id) } else Modifier),
+                            contentAlignment = Alignment.Center,
+                        ) { LIcon(Lucide.trash, CaudalColors.Ink.copy(alpha = .55f), 17.dp, 2f) }
                     }
-                    Row(
-                        Modifier.clip(RoundedCornerShape(18.dp)).border(1.dp, CaudalColors.Ink.copy(alpha = .25f), RoundedCornerShape(18.dp))
-                            .clickable(remember { MutableInteractionSource() }, null) { newGoal = true }.padding(horizontal = 13.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) { LIcon(Lucide.plus, CaudalColors.Ink, 13.dp, 2.4f); Text("Nueva meta", style = ct(13, 500)) }
+                }
                 }
             }
         }
-        NewGoalSheet(newGoal, currency, goals.size, { newGoal = false }) { n, t, col -> vm.createGoal(n, t, col) { vm.toggleDest(it) } }
+        Row(
+            Modifier.fillMaxWidth().drawTopHairline().clickable(remember { MutableInteractionSource() }, null) { vm.catSheet = true }.padding(top = 13.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Canvas(Modifier.size(38.dp)) {
+                drawCircle(Color(0x4D1D1D1F), style = Stroke(1.5.dp.toPx(), pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx()))))
+                val m = size.width / 2; val a = 7.dp.toPx()
+                drawLine(CaudalColors.Ink, Offset(m - a, m), Offset(m + a, m), 1.8.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                drawLine(CaudalColors.Ink, Offset(m, m - a), Offset(m, m + a), 1.8.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
+            }
+            Text("Nueva categoría", style = ct(15, 500))
+        }
     }
 }
 
-private fun joinNames(a: List<String>) = if (a.size <= 1) a.joinToString("") else a.dropLast(1).joinToString(", ") + " y " + a.last()
+/** Panel "Nueva categoría" y barra "Eliminaste X · Deshacer". */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SplitOverlays(vm: CaudalViewModel) {
+    var name by remember { mutableStateOf("") }
+    LaunchedEffect(vm.catSheet) { if (vm.catSheet) name = "" }
+    val create = { if (vm.addDraftCategory(name)) name = "" }
+
+    vm.undo?.let { u ->
+        Box(Modifier.fillMaxSize().navigationBarsPadding().padding(start = 16.dp, end = 16.dp, bottom = 100.dp), contentAlignment = Alignment.BottomCenter) {
+            Row(
+                Modifier.fillMaxWidth().softShadow(RoundedCornerShape(22.dp), 24.dp, 8.dp, Color(0x33000000)).background(CaudalColors.Ink.copy(alpha = .9f), RoundedCornerShape(22.dp)).padding(start = 18.dp, end = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f).padding(vertical = 10.dp)) {
+                    Text("Eliminaste ${u.env.name}", style = ct(14, 500, Color.White), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    if (u.archived) Text("Tiene gastos este periodo: se quitará al empezar el nuevo periodo", style = ct(12, 400, Color.White.copy(alpha = .75f), lh = 16.sp))
+                }
+                Text("Deshacer", style = ct(14, 700, Color.White), modifier = Modifier.clip(RoundedCornerShape(16.dp)).pressable(.96f) { vm.undoRemove() }.padding(horizontal = 14.dp, vertical = 13.dp))
+            }
+        }
+    }
+
+    GlassSheet(vm.catSheet, { vm.catSheet = false }) {
+        Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("Nueva categoría", style = ct(20, 700, tracking = -.02f))
+                Text("Elige una o crea la tuya.", style = CaudalType.Small)
+            }
+            Box(Modifier.size(36.dp).clip(CircleShape).background(Color.White.copy(alpha = .7f)).border(1.dp, Color.White.copy(alpha = .9f), CircleShape)
+                .clickable(remember { MutableInteractionSource() }, null) { vm.catSheet = false }, contentAlignment = Alignment.Center) { LIcon(Lucide.x, CaudalColors.Ink, 16.dp) }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            BasicTextField(
+                name, { name = it.take(20) }, singleLine = true, textStyle = ct(15), cursorBrush = SolidColor(CaudalColors.Ink), modifier = Modifier.weight(1f),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { create() }),
+                decorationBox = { inner ->
+                    Box(Modifier.fillMaxWidth().clip(CaudalShapes.Inner).background(Color.White.copy(alpha = .6f)).border(1.dp, Color.White.copy(alpha = .9f), CaudalShapes.Inner).padding(horizontal = 16.dp, vertical = 13.dp)) {
+                        if (name.isEmpty()) Text("Nombre propio, ej. Suscripciones", style = ct(15, 400, CaudalColors.Ink.copy(alpha = .4f)))
+                        inner()
+                    }
+                },
+            )
+            val ok = name.isNotBlank()
+            Box(
+                Modifier.clip(CaudalShapes.Chip).background(CaudalColors.Ink.copy(alpha = if (ok) 1f else .3f)).then(if (ok) Modifier.pressable(.96f) { create() } else Modifier).padding(horizontal = 18.dp, vertical = 14.dp),
+            ) { Text("Crear", style = ct(14, 600, Color.White)) }
+        }
+        val available = SeedData.suggestedExpense(vm.draftEnvs)
+        val archivedHit = SeedData.archivedMatch(name, null, vm.draftEnvs)
+        if (archivedHit != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("${archivedHit.name} ya existe: la archivaste porque tiene gastos este periodo.", style = ct(13, 400, CaudalColors.InkSoft, lh = 18.sp), modifier = Modifier.weight(1f))
+            TagChip("Restaurar", true) { vm.restoreArchived(archivedHit.id) }
+        }
+        if (available.isEmpty()) Text("Ya agregaste todas las sugeridas. Crea una con tu propio nombre.", style = ct(14, 400, CaudalColors.InkSoft, lh = 20.sp))
+        else FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            available.forEach { (id, n) ->
+                Text(n, style = ct(14, 500), modifier = Modifier.clip(CaudalShapes.Chip).background(Color.White.copy(alpha = .6f)).border(1.dp, Color.White.copy(alpha = .9f), CaudalShapes.Chip)
+                    .pressable(.96f) { vm.addDraftCategory(n, id) }.padding(horizontal = 14.dp, vertical = 9.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun TagChip(label: String, on: Boolean, onClick: () -> Unit) {
+    Text(
+        label, style = ct(12, 600, if (on) Color.White else CaudalColors.Ink.copy(alpha = .6f)),
+        modifier = Modifier.clip(RoundedCornerShape(14.dp)).background(if (on) CaudalColors.Ink else Color.White.copy(alpha = .5f)).border(1.dp, Color.White.copy(alpha = .85f), RoundedCornerShape(14.dp))
+            .pressable(.95f, onClick).padding(horizontal = 12.dp, vertical = 6.dp),
+    )
+}
 
 @Composable
 private fun StepBtn(icon: String, onClick: () -> Unit) {

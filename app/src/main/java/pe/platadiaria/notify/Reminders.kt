@@ -21,17 +21,19 @@ import java.time.LocalTime
 import java.time.ZoneId
 import java.util.concurrent.TimeUnit
 
-/** Recordatorio diario (20:00) para registrar gastos. Solo avisa si hoy aún no hay movimientos. */
+/** Recordatorio diario (por defecto 9 p. m.) para registrar gastos. Solo avisa si hoy aún no hay movimientos. */
 object Reminders {
     private const val WORK = "caudal_daily_reminder"
     const val CHANNEL = "recordatorios"
-    const val HOUR = 20
+    const val DEFAULT_HOUR = 21
+    /** Horas que se ofrecen en Ajustes: 8 a. m., 1 p. m., 7 p. m., 9 p. m., 10 p. m. */
+    val HOURS = listOf(8 to "8 a. m.", 13 to "1 p. m.", 19 to "7 p. m.", 21 to "9 p. m.", 22 to "10 p. m.")
 
-    /** Activa o cancela el recordatorio periódico. */
-    fun apply(ctx: Context, on: Boolean) {
+    /** Activa o cancela el recordatorio periódico a la hora elegida (0–23). */
+    fun apply(ctx: Context, on: Boolean, hour: Int = DEFAULT_HOUR) {
         val wm = WorkManager.getInstance(ctx)
         if (!on) { wm.cancelUniqueWork(WORK); return }
-        val now = LocalDateTime.now(); var first = now.with(LocalTime.of(HOUR, 0))
+        val now = LocalDateTime.now(); var first = now.with(LocalTime.of(hour.coerceIn(0, 23), 0))
         if (!first.isAfter(now)) first = first.plusDays(1)
         val delay = java.time.Duration.between(now, first).toMillis()
         val req = PeriodicWorkRequestBuilder<ReminderWorker>(24, TimeUnit.HOURS).setInitialDelay(delay, TimeUnit.MILLISECONDS).build()
@@ -58,7 +60,7 @@ class ReminderWorker(private val ctx: Context, params: WorkerParameters) : Corou
         Reminders.ensureChannel(ctx)
         val open = PendingIntent.getActivity(ctx, 0, Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val n = NotificationCompat.Builder(ctx, Reminders.CHANNEL)
-            .setSmallIcon(R.drawable.ic_notification).setContentTitle("Registra tus gastos de hoy")
+            .setSmallIcon(R.drawable.ic_notification).setContentTitle("¿Gastaste algo hoy?")
             .setContentText("Un minuto para anotar lo que gastaste y cuidar tu racha.")
             .setContentIntent(open).setAutoCancel(true).build()
         NotificationManagerCompat.from(ctx).notify(1001, n)

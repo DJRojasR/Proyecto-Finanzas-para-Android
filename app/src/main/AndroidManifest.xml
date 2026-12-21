@@ -3,6 +3,8 @@
 
     <!-- Recordatorio diario para registrar gastos (Android 13+ pide permiso al usuario) -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Volver a mostrar la notificación de gasto rápido al reiniciar el teléfono -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- Vibración al desbloquear un peldaño -->
     <uses-permission android:name="android.permission.VIBRATE" />
 
@@ -22,5 +24,42 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Gasto rápido: panel (widget, "Otra…" y tile) -->
+        <activity
+            android:name=".ui.QuickSpendActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.PlataDiaria.Quick"
+            android:windowSoftInputMode="adjustResize" />
+
+        <!-- Gasto rápido: notificación con campo de monto (RemoteInput) -->
+        <receiver android:name=".notify.QuickSpendReceiver" android:exported="false" />
+        <receiver android:name=".notify.BootReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Widget "Caudal · Gasto rápido" (Jetpack Glance) -->
+        <receiver android:name=".widget.CaudalWidgetReceiver" android:exported="true" android:label="Caudal · Gasto rápido">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/caudal_widget_info" />
+        </receiver>
+
+        <!-- Tile "Gasto Caudal" de Ajustes rápidos -->
+        <service
+            android:name=".notify.QuickTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_notification"
+            android:label="Gasto Caudal"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
     </application>
 </manifest>

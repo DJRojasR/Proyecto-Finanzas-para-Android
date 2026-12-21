@@ -23,9 +23,9 @@ import pe.platadiaria.ui.theme.*
 import java.time.LocalDate
 
 @Composable
-fun BudgetScreen(data: CaudalData, today: LocalDate, onCover: (toId: String, fromId: String) -> Unit, onClose: () -> Unit) {
+fun BudgetScreen(data: CaudalData, today: LocalDate, onCover: (toId: String, fromId: String) -> Unit, onCoverTotal: (toId: String) -> Unit, onEdit: () -> Unit, onClose: () -> Unit) {
     val s = data.settings; val cur = s.currency
-    val period = PeriodMath.of(s.freq, today)
+    val period = PeriodMath.of(s, today)
     var coverFor by remember { mutableStateOf<String?>(null) }
 
     val spentTot = Budget.spentIn(data.txs, period)
@@ -34,9 +34,15 @@ fun BudgetScreen(data: CaudalData, today: LocalDate, onCover: (toId: String, fro
     val coverEnv = data.envelopes.firstOrNull { it.id == coverFor }
     val deficit = coverEnv?.let { Budget.deficit(it, data.txs, period) } ?: 0.0
     val sources = coverEnv?.let { Budget.coverSources(data.envelopes, data.txs, period, it.id) } ?: emptyList()
+    val total = Budget.total(s, data.envelopes, data.txs, data.contributions)
 
     Box(Modifier.fillMaxSize()) {
         ScreenScaffold("${period.dayText(today)} · ingreso ${period.adj}", period.title) {
+            Row(
+                Modifier.clip(CaudalShapes.Chip).background(Color.White.copy(alpha = .55f)).border(1.dp, Color.White.copy(alpha = .85f), CaudalShapes.Chip)
+                    .pressable(.96f) { onEdit() }.padding(horizontal = 14.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) { Text("✎ Editar reparto", style = ct(13, 600)) }
             GlassCard(padding = PaddingValues(horizontal = 20.dp, vertical = 18.dp)) {
                 Text("Disponible", style = CaudalType.Small)
                 Text(Money.fmt(cur, s.income - spentTot), style = ct(40, 600, tracking = -.035f, lh = 42.sp))
@@ -85,7 +91,7 @@ fun BudgetScreen(data: CaudalData, today: LocalDate, onCover: (toId: String, fro
             ) {
                 Column(Modifier.weight(1f)) {
                     Text(if (closed) "Periodo cerrado" else period.close, style = CaudalType.Section)
-                    Text(if (closed) "Mira cómo repartiste tu ahorro" else "Reparte tu sobrante entre tus metas", style = CaudalType.Tiny)
+                    Text(if (closed) "Mira a dónde fue tu sobrante" else "Tu sobrante va a tu total", style = CaudalType.Tiny)
                 }
                 LIcon(Lucide.chevronRight, CaudalColors.InkMute, 20.dp)
             }
@@ -97,7 +103,7 @@ fun BudgetScreen(data: CaudalData, today: LocalDate, onCover: (toId: String, fro
             Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text("Cubrir ${Money.fmt0(cur, deficit)} de ${shownEnv.name}", style = ct(20, 700, tracking = -.02f))
-                    Text("Usa lo que sobra en otra categoría, sin tocar tu ahorro.", style = CaudalType.Small)
+                    Text("Primero usa lo que sobra en otra categoría. Si no alcanza, toma de tu total.", style = CaudalType.Small)
                 }
                 Box(Modifier.size(36.dp).clip(CircleShape).background(Color.White.copy(alpha = .7f)).border(1.dp, Color.White.copy(alpha = .9f), CircleShape)
                     .clickable(remember { MutableInteractionSource() }, null) { coverFor = null }, contentAlignment = Alignment.Center) { LIcon(Lucide.x, CaudalColors.Ink, 16.dp) }
@@ -118,6 +124,18 @@ fun BudgetScreen(data: CaudalData, today: LocalDate, onCover: (toId: String, fro
                     }
                 }
                 if (sources.isEmpty()) Text("Ninguna categoría tiene sobrante ahora.", style = ct(14, 400, CaudalColors.InkSoft), modifier = Modifier.padding(vertical = 14.dp))
+                // Si no alcanza con las categorías, se toma de "Tu total" (sube su asignado y su cov).
+                val fromTotal = minOf(deficit, Budget.maxToGoal(total))
+                if (fromTotal > 0) Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    IconDot(CaudalColors.Ink, Lucide.wallet, 36.dp, 16.dp)
+                    Column(Modifier.weight(1f)) {
+                        Text("Tu total", style = ct(15, 500))
+                        Text("En tu total: ${Money.fmt0(cur, total)}", style = CaudalType.Tiny)
+                    }
+                    Box(Modifier.clip(CaudalShapes.Chip).background(CaudalColors.Ink).pressable(.94f) { onCoverTotal(shownEnv.id); coverFor = null }.padding(horizontal = 14.dp, vertical = 8.dp)) {
+                        Text("Usar ${Money.fmt0(cur, fromTotal)}", style = ct(13, 600, Color.White))
+                    }
+                }
             }
         }
     }

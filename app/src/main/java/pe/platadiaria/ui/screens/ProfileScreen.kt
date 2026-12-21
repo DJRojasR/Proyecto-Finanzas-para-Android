@@ -24,6 +24,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import pe.platadiaria.domain.*
 import pe.platadiaria.notify.Reminders
 import pe.platadiaria.ui.components.*
@@ -33,14 +34,26 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ProfileScreen(data: CaudalData, onReminders: (Boolean) -> Unit, onShared: (Boolean) -> Unit, onEditCategories: () -> Unit, onUpdate: ((AppSettings) -> AppSettings) -> Unit) {
+fun ProfileScreen(
+    data: CaudalData, onReminders: (Boolean) -> Unit, onShared: (Boolean) -> Unit, onEditCategories: () -> Unit, onUpdate: ((AppSettings) -> AppSettings) -> Unit,
+    onQaNotif: (Boolean) -> Unit, onQaHour: (Int) -> Unit, onQaMode: (String) -> Unit, onQaPick: (String) -> Unit,
+) {
     var editing by remember { mutableStateOf<String?>(null) }
     val s = data.settings; val cur = s.currency
-    val period = PeriodMath.of(s.freq, java.time.LocalDate.now())
+    val period = PeriodMath.of(s, java.time.LocalDate.now())
     val streak = Streak.count(data.closes)
     val ctx = LocalContext.current
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (ok) onReminders(true) }
+    // Permiso de notificaciones (Android 13+): primero se explica para qué, luego se pide.
+    var rationale by remember { mutableStateOf<String?>(null) }
+    var wants by remember { mutableStateOf<String?>(null) }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) { if (wants == "qa") onQaNotif(true) else if (wants == "reminders") onReminders(true) }
+        wants = null
+    }
+    val canNotify = Reminders.canNotify(ctx)
+    val eligible = QuickSpend.eligible(data.envelopes)
     val roles = mapOf(Profile.ESTUDIANTE to "Estudiante", Profile.TRABAJADOR to "Trabajador", Profile.FREELANCE to "Freelance")
 
     Column(
@@ -84,12 +97,61 @@ fun ProfileScreen(data: CaudalData, onReminders: (Boolean) -> Unit, onShared: (B
                 }
             }
         }
+        Text("Acceso rápido", style = ct(13, 400, CaudalColors.InkSoft), modifier = Modifier.padding(start = 4.dp, top = 4.dp))
+        Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(26.dp)).padding(horizontal = 16.dp, vertical = 2.dp)) {
+            Toggle("Notificación de gasto rápido", "Anota un gasto desde la barra de notificaciones, sin abrir la app", s.qaNotif && canNotify, true) { on ->
+                if (!on) onQaNotif(false) else if (canNotify) onQaNotif(true) else rationale = "qa"
+            }
+            Toggle("Recordatorio diario", "¿Gastaste algo hoy?", s.remindersOn && canNotify, true) { on ->
+                if (!on) onReminders(false) else if (canNotify) onReminders(true) else rationale = "reminders"
+            }
+            if (s.remindersOn && canNotify) Column(Modifier.padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Hora", style = ct(13, 500, CaudalColors.InkSoft))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Reminders.HOURS.forEach { (h, label) ->
+                        val on = s.qaHour == h
+                        Text(label, style = ct(13, 600, if (on) Color.White else CaudalColors.Ink),
+                            modifier = Modifier.clip(CaudalShapes.Chip).background(if (on) CaudalColors.Ink else Color.White.copy(alpha = .55f)).border(1.dp, Color.White.copy(alpha = .85f), CaudalShapes.Chip)
+                                .pressable(.96f) { onQaHour(h) }.padding(horizontal = 14.dp, vertical = 8.dp))
+                    }
+                }
+            }
+            Column(Modifier.fillMaxWidth().drawBehind { drawLine(Color(0x121D1D1F), Offset(0f, 0f), Offset(size.width, 0f), 1f) }.padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Categorías del acceso rápido", style = ct(15))
+                Segmented(listOf(QuickSpend.AUTO to "Las más usadas", QuickSpend.MANUAL to "Elegir yo"), s.qaMode, onQaMode)
+                if (s.qaMode == QuickSpend.MANUAL) {
+                    val picked = s.qaPick.count { id -> eligible.any { it.id == id } }
+                    Text("Elige 2 categorías: serán los botones de la notificación ($picked de 2).", style = ct(12, 400, CaudalColors.InkMute))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        eligible.forEach { e ->
+                            val on = e.id in s.qaPick
+                            Text(e.name, style = ct(13, 600, if (on) Color.White else CaudalColors.Ink),
+                                modifier = Modifier.clip(CaudalShapes.Chip).background(if (on) CaudalColors.Ink else Color.White.copy(alpha = .55f)).border(1.dp, Color.White.copy(alpha = .85f), CaudalShapes.Chip)
+                                    .pressable(.96f) { onQaPick(e.id) }.padding(horizontal = 14.dp, vertical = 8.dp))
+                        }
+                    }
+                } else Text("Se ofrecen las 2 categorías (no fijas) en las que más gastas.", style = ct(12, 400, CaudalColors.InkMute))
+            }
+        }
         Text("Preferencias", style = ct(13, 400, CaudalColors.InkSoft), modifier = Modifier.padding(start = 4.dp, top = 4.dp))
         Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(26.dp)).padding(horizontal = 16.dp, vertical = 2.dp)) {
-            Toggle("Recordatorios", "Aviso diario a las ${Reminders.HOUR}:00 para registrar gastos", s.remindersOn, true) {
-                if (it && Build.VERSION.SDK_INT >= 33 && !Reminders.canNotify(ctx)) launcher.launch(Manifest.permission.POST_NOTIFICATIONS) else onReminders(it)
-            }
             Toggle("Dinero compartido", "Invita a tu pareja o familia", s.sharedOn, false, onShared)
+        }
+    }
+    // Explica para qué se piden las notificaciones antes del aviso del sistema.
+    GlassSheet(rationale != null, { rationale = null }) {
+        Text("Permitir notificaciones", style = ct(20, 700, tracking = -.02f))
+        Text(
+            "Caudal usa las notificaciones para dos cosas: el botón de gasto rápido (anotar un gasto sin abrir la app) y el recordatorio diario «¿Gastaste algo hoy?». " +
+                "No enviamos nada más. Puedes quitarlo cuando quieras desde aquí.",
+            style = ct(14, 400, CaudalColors.InkSoft, lh = 20.sp),
+        )
+        PrimaryButton("Permitir", height = 52.dp, radius = 26.dp) {
+            wants = rationale; rationale = null
+            if (Build.VERSION.SDK_INT >= 33) launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        Box(Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(26.dp)).background(Color.White.copy(alpha = .7f)).border(1.dp, Color.White.copy(alpha = .9f), RoundedCornerShape(26.dp)).pressable(.98f) { rationale = null }, contentAlignment = Alignment.Center) {
+            Text("Ahora no", style = ct(16, 600))
         }
     }
     EditSheet(editing, s, { editing = null }, onUpdate)
